@@ -113,6 +113,11 @@ struct Args {
     #[clap(long = "trust-proxy", value_name = "CIDR")]
     trust_proxies: Vec<ipnet::IpNet>,
 
+    /// Run a language server for an editor on stdin and stdout, with
+    /// http-nu's commands and embedded modules loaded, in place of `nu --lsp`
+    #[clap(long, conflicts_with_all = ["addr", "script", "commands", "watch"])]
+    lsp: bool,
+
     /// Set NU_LIB_DIRS for module resolution (can be repeated)
     #[clap(short = 'I', long = "include-path", global = true, value_name = "PATH")]
     include_paths: Vec<PathBuf>,
@@ -155,6 +160,27 @@ enum Command {
         #[clap(long, conflicts_with = "datastar")]
         datastar_rocket: bool,
     },
+}
+
+/// `http-nu --lsp`: Nushell's language server over an engine with http-nu's
+/// commands, embedded modules, plugins and `-I` paths, so an editor checks a
+/// script as http-nu will run it. The store's commands need a store, so they
+/// are not loaded.
+fn run_lsp(args: &Args) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut engine = Engine::new()?;
+    engine.load_plugins(&args.plugins)?;
+    engine.add_custom_commands()?;
+    engine.set_lib_dirs(&args.include_paths)?;
+    engine.set_http_nu_const(&HttpNuOptions {
+        dev: args.dev,
+        ..Default::default()
+    })?;
+    let mut state = engine.state;
+    state.is_lsp = true;
+    state.finish_startup();
+    nu_lsp::LanguageServer::initialize_stdio_connection(state)
+        .and_then(|server| server.serve_requests())
+        .map_err(|e| format!("{e:?}").into())
 }
 
 /// Creates and configures the base engine with all commands and signals.
@@ -526,6 +552,11 @@ fn kill_jobs(engine: &Engine) {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args = Args::parse();
+
+    // Before logging starts: the editor reads stdout, and it holds only LSP.
+    if args.lsp {
+        return run_lsp(&args);
+    }
 
     // Set up logging handler based on log format (both spawn dedicated threads)
     logging::set_log_headers(args.log_headers.clone());

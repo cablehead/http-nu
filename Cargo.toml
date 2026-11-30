@@ -43,6 +43,7 @@ nu-cmd-plugin = "0.117.0"
 nu-cmd-extra = "0.117.0"
 nu-command = { version = "0.117.0", features = ["sqlite"] }
 nu-engine = "0.117.0"
+nu-lsp = "0.117.0"
 nu-parser = "0.117.0"
 nu-plugin-engine = "0.117.0"
 nu-protocol = { version = "0.117.0", features = ["plugin"] }
