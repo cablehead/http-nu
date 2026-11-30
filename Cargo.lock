@@ -1215,9 +1215,9 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "cross-stream"
-version = "0.16.0"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad116b7ec9bb5b8b98f70b87cb7924b570e42e77fd8a0f683569f40d8fc76697"
+checksum = "8c93007b2062cbe735393d42133ffccb11a9f21538d2d925b29315db78216186"
 dependencies = [
  "base64 0.23.1",
  "bon",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "http-nu"
-version = "0.19.1-dev"
+version = "0.19.1"
 dependencies = [
  "arc-swap",
  "assert_cmd",
