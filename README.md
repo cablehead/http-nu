@@ -75,6 +75,7 @@
     - [Cookies](#cookies)
 - [Eval Subcommand](#eval-subcommand)
   - [Unit Testing Endpoints](#unit-testing-endpoints)
+- [Editor Support](#editor-support)
 - [Building and Releases](#building-and-releases)
   - [Available Build Targets](#available-build-targets)
   - [Examples](#examples)
@@ -1367,6 +1368,30 @@ $ http-nu eval test.nu
 ```
 
 See [`examples/tao/test.nu`](examples/tao/test.nu).
+
+## Editor Support
+
+An editor checking a script with `nu --lsp` doesn't know http-nu's embedded
+modules or its commands, so `use http-nu/html *` shows "Module not found" and
+`from datastar-signals` an extra argument. `http-nu --lsp` runs the same
+language server with them loaded, and takes `--plugin` and `-I` as a server
+does. The store's commands (`.cat`, `.append` and the rest) need a store, so
+they aren't loaded.
+
+Helix, in `languages.toml`:
+
+```toml
+[language-server.http-nu]
+command = "http-nu"
+args = ["--lsp"]
+
+[[language]]
+name = "nu"
+language-servers = ["http-nu"]
+```
+
+In VS Code, the Nushell extension's `nushellExecutablePath` setting picks the
+language server's binary, but its terminal and debugger use the same setting.
 
 ## Building and Releases
 
