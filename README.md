@@ -36,6 +36,7 @@
 
 - [Install](#install)
   - [eget](#eget)
+  - [mise](#mise)
   - [Homebrew](#homebrew-macos)
   - [cargo](#cargo)
   - [Nix](#nix)
@@ -88,6 +89,12 @@
 
 ```bash
 eget cablehead/http-nu
+```
+
+### [mise](https://mise.jdx.dev)
+
+```bash
+mise use -g github:cablehead/http-nu
 ```
 
 ### Homebrew (macOS)
