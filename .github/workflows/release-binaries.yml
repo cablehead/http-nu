@@ -71,18 +71,18 @@ jobs:
       - name: Setup Dagger
         uses: dagger/dagger-for-github@8.0.0
         with:
-          version: "0.18.10"
+          version: "1.0.0-beta.30"
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
 
       # 6) Defensive: pre-pull the engine image
       - name: Pre-pull Dagger Engine
-        run: docker pull registry.dagger.io/engine:v0.18.10
+        run: docker pull registry.dagger.io/engine:v1.0.0-beta.30
 
       # 7) Run one Dagger build function and export artifact
       - name: Build with Dagger
         uses: dagger/dagger-for-github@8.0.0
         with:
-          version: "0.18.10"
+          version: "1.0.0-beta.30"
           call: ${{ matrix.dagger_fn }} --src upload --src . --version ${{ steps.version.outputs.version }} export --path ./artifacts/${{ steps.version.outputs.artifact }}
           cloud-token: ${{ secrets.DAGGER_CLOUD_TOKEN }}
 

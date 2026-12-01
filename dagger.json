@@ -1,6 +1,6 @@
 {
   "name": "http-nu",
-  "engineVersion": "v0.18.10",
+  "engineVersion": "v1.0.0-beta.30",
   "sdk": {
     "source": "go"
   },
