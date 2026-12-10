@@ -2786,6 +2786,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
+ "linkify",
  "miette 7.6.0",
  "mime_guess",
  "minijinja",
@@ -3823,6 +3824,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0717cef1bc8b636c6e1c1bbdefc09e6322da8a9321966e8928ef80d20f7f770f"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "linkify"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "19ddb16a872aaef460efdefe77da5f20e12226d220580952710c4a9d60e1aa7c"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

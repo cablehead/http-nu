@@ -904,6 +904,14 @@ $ http-nu eval -c '"# Hello **world**" | .md | get __html'
 <h1>Hello <strong>world</strong></h1>
 ```
 
+Addresses in text that start with `www.`, `http://` or `https://`, and email
+addresses, become links, as GitHub Flavored Markdown's autolinks do:
+
+```bash
+$ http-nu eval -c '"See www.example.com or me@example.com." | .md | get __html'
+<p>See <a href="http://www.example.com">www.example.com</a> or <a href="mailto:me@example.com">me@example.com</a>.</p>
+```
+
 Code blocks use `.highlight` internally:
 
 ````bash
