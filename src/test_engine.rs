@@ -350,6 +350,67 @@ fn test_md_autolink_still_works() {
 }
 
 #[test]
+fn test_md_links_bare_addresses() {
+    let mut engine = eval_engine();
+    let result = engine
+        .eval(
+            r#""Visit www.example.com, https://example.com/a_(b). or me@example.com" | .md | get __html"#,
+            None,
+        )
+        .unwrap();
+    let html = result.as_str().unwrap();
+    assert_eq!(
+        html,
+        "<p>Visit <a href=\"http://www.example.com\">www.example.com</a>, <a href=\"https://example.com/a_(b)\">https://example.com/a_(b)</a>. or <a href=\"mailto:me@example.com\">me@example.com</a></p>\n"
+    );
+}
+
+#[test]
+fn test_md_leaves_addresses_in_code_and_links() {
+    let mut engine = eval_engine();
+    let result = engine
+        .eval(
+            r#""`https://a.com` [see https://b.com](https://b.com)
+
+```
+https://c.com
+```" | .md | get __html"#,
+            None,
+        )
+        .unwrap();
+    let html = result.as_str().unwrap();
+    assert!(html.contains("<code>https://a.com</code>"));
+    assert!(html.contains("<a href=\"https://b.com\">see https://b.com</a>"));
+    assert!(!html.contains("href=\"https://c.com\""));
+    assert_eq!(html.matches("<a ").count(), 1);
+}
+
+#[test]
+fn test_md_leaves_file_names_alone() {
+    let mut engine = eval_engine();
+    let result = engine
+        .eval(r#""Edit README.md and serve.nu." | .md | get __html"#, None)
+        .unwrap();
+    assert_eq!(
+        result.as_str().unwrap(),
+        "<p>Edit README.md and serve.nu.</p>\n"
+    );
+}
+
+#[test]
+fn test_md_leaves_addresses_in_raw_html_links() {
+    let mut engine = eval_engine();
+    let result = engine
+        .eval(
+            r#"{__html: "<a href=\"https://d.com\">https://d.com</a>"} | .md | get __html"#,
+            None,
+        )
+        .unwrap();
+    let html = result.as_str().unwrap();
+    assert_eq!(html.matches("<a ").count(), 1);
+}
+
+#[test]
 fn test_md_record_without_html_errors() {
     let mut engine = eval_engine();
     let result = engine.eval(r#"{foo: "bar"} | .md"#, None);

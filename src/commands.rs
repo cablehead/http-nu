@@ -1394,7 +1394,71 @@ impl Command for HighlightLangCommand {
 
 // === .md command ===
 
-use pulldown_cmark::{html, CodeBlockKind, Event, Parser as MarkdownParser, Tag, TagEnd};
+use pulldown_cmark::{
+    html, CodeBlockKind, CowStr, Event, LinkType, Parser as MarkdownParser, Tag, TagEnd,
+    TextMergeStream,
+};
+
+/// GitHub Flavored Markdown's autolinks: an address in text that starts with
+/// `www.`, `http://` or `https://`, or an email address, becomes a link.
+/// Text inside a link, an image or a code block is left alone, and inline
+/// code never arrives as text. The parser splits text at characters that
+/// could start emphasis, such as `_`, so the caller merges it first with
+/// `TextMergeStream`.
+fn autolink<'a>(events: impl Iterator<Item = Event<'a>>) -> impl Iterator<Item = Event<'a>> {
+    let mut finder = linkify::LinkFinder::new();
+    finder.url_must_have_scheme(false);
+    let mut inside = 0usize;
+    events.flat_map(move |event| {
+        match &event {
+            Event::Start(Tag::Link { .. } | Tag::Image { .. } | Tag::CodeBlock(_)) => inside += 1,
+            Event::End(TagEnd::Link | TagEnd::Image | TagEnd::CodeBlock) => {
+                inside = inside.saturating_sub(1)
+            }
+            // a link written as raw HTML
+            Event::InlineHtml(h) | Event::Html(h) => {
+                let h = h.trim_start().to_ascii_lowercase();
+                if h.starts_with("<a ") || h.starts_with("<a>") {
+                    inside += 1
+                } else if h.starts_with("</a") {
+                    inside = inside.saturating_sub(1)
+                }
+            }
+            _ => {}
+        }
+        let text = match &event {
+            Event::Text(text) if inside == 0 => text,
+            _ => return vec![event],
+        };
+        let mut out = Vec::new();
+        for span in finder.spans(text) {
+            let s = span.as_str().to_string();
+            // Without a scheme the finder also takes names such as
+            // `README.md`; GFM links only those that start with `www.`.
+            let lower = s.to_ascii_lowercase();
+            let url = match span.kind() {
+                Some(linkify::LinkKind::Email) => format!("mailto:{s}"),
+                Some(_) if lower.starts_with("www.") => format!("http://{s}"),
+                Some(_) if lower.starts_with("http://") || lower.starts_with("https://") => {
+                    s.clone()
+                }
+                _ => {
+                    out.push(Event::Text(CowStr::from(s)));
+                    continue;
+                }
+            };
+            out.push(Event::Start(Tag::Link {
+                link_type: LinkType::Autolink,
+                dest_url: url.into(),
+                title: "".into(),
+                id: "".into(),
+            }));
+            out.push(Event::Text(s.into()));
+            out.push(Event::End(TagEnd::Link));
+        }
+        out
+    })
+}
 
 #[derive(Clone)]
 pub struct MdCommand;
@@ -1476,7 +1540,10 @@ impl Command for MdCommand {
         options.insert(pulldown_cmark::Options::ENABLE_HEADING_ATTRIBUTES);
         options.insert(pulldown_cmark::Options::ENABLE_GFM);
         options.insert(pulldown_cmark::Options::ENABLE_DEFINITION_LIST);
-        let parser = MarkdownParser::new_ext(&markdown, options).map(|event| match event {
+        let events = autolink(TextMergeStream::new(MarkdownParser::new_ext(
+            &markdown, options,
+        )));
+        let parser = events.map(|event| match event {
             Event::Start(Tag::CodeBlock(kind)) => {
                 in_code_block = true;
                 current_code.clear();
