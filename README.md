@@ -72,6 +72,7 @@
     - [Routing](#routing)
     - [HTML DSL](#html-dsl)
     - [Datastar SDK](#datastar-sdk)
+    - [Responses](#responses)
     - [Cookies](#cookies)
 - [Eval Subcommand](#eval-subcommand)
   - [Unit Testing Endpoints](#unit-testing-endpoints)
@@ -273,6 +274,9 @@ Multi-value headers:
   }
 }} }
 ```
+
+`merge` puts in a whole new `http.response`, so it drops anything set earlier,
+such as a cookie from `cookie set`. [`response set`](#responses) keeps it.
 
 ### Content-Type Inference
 
@@ -1273,6 +1277,56 @@ to datastar-execute-script [
 to datastar-redirect []: string -> record  # "/url" | to datastar-redirect
 
 from datastar-signals [req: record]: string -> record  # $in | from datastar-signals $req
+```
+
+#### Responses
+
+`response set` sets a response's status and headers in one step:
+
+```nushell
+use http-nu/http *
+
+{|req|
+  "Not Found" | response set {status: 404}
+}
+```
+
+It takes the same record as `http.response`. Anything set earlier stays:
+
+- A new status replaces the old one.
+- A new header replaces one with the same name, whatever its case.
+- New `Set-Cookie` values are added to the ones already there, as `cookie set`
+  does.
+- The content type from `to json`, `to yaml` or `metadata set --content-type`
+  stays.
+
+So it works before or after `cookie set`:
+
+```nushell
+"Created" | cookie set "session" $id | response set {status: 201}
+```
+
+The long form, `metadata set { merge {'http.response': {status: 201}} }`, drops
+the cookie here, because `merge` puts in a whole new `http.response`.
+
+`response redirect` sends the browser to another address. It sets the `location`
+header, and the status to 302 unless `--status` gives another:
+
+```nushell
+response redirect "/login"
+response redirect "/" --status 303  # after a form post
+response redirect "/new-home" --status 301  # the page has moved for good
+```
+
+A redirect sends no body, so the value piped in is dropped. At the start of a
+handler the input is the request's body, so a posted form is never sent back. A
+cookie set before it stays, so signing in can set the session and redirect in
+one line:
+
+```nushell
+{|req|
+  cookie set "session" $id | response redirect "/"
+}
 ```
 
 #### Cookies
