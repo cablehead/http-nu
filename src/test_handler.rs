@@ -1277,3 +1277,225 @@ async fn test_cookie_delete() {
         .iter()
         .any(|c| c.contains("old_token=") && c.contains("Max-Age=0")));
 }
+
+type TestResponse = hyper::Response<
+    http_body_util::combinators::BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>,
+>;
+
+async fn response_set_response(script: &str) -> TestResponse {
+    let engine = Arc::new(ArcSwap::from_pointee(test_engine(script)));
+    let req = Request::builder()
+        .uri("/")
+        .body(Empty::<Bytes>::new())
+        .unwrap();
+    handle(engine, None, default_config(), req).await.unwrap()
+}
+
+fn header_values(resp: &TestResponse, name: &str) -> Vec<String> {
+    resp.headers()
+        .get_all(name)
+        .iter()
+        .map(|v| v.to_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn test_response_set_status() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "Not Found" | response set {status: 404}
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 404);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(body, "Not Found");
+}
+
+#[tokio::test]
+async fn test_response_set_headers() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "" | response set {status: 302 headers: {location: "/login", x-a: "1"}}
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    assert_eq!(header_values(&resp, "location"), vec!["/login"]);
+    assert_eq!(header_values(&resp, "x-a"), vec!["1"]);
+}
+
+#[tokio::test]
+async fn test_response_set_after_cookie_set_keeps_cookie() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "Created" | cookie set "session" "abc123" | response set {status: 201}
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 201);
+    let cookies = header_values(&resp, "set-cookie");
+    assert_eq!(cookies.len(), 1);
+    assert!(cookies[0].contains("session=abc123"));
+}
+
+#[tokio::test]
+async fn test_response_set_before_cookie_set_keeps_status() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "Created" | response set {status: 201} | cookie set "session" "abc123"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 201);
+    assert_eq!(header_values(&resp, "set-cookie").len(), 1);
+}
+
+#[tokio::test]
+async fn test_response_set_keeps_content_type() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            {a: 1} | to yaml | response set {status: 404}
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 404);
+    assert_eq!(
+        header_values(&resp, "content-type"),
+        vec!["application/yaml"]
+    );
+}
+
+#[tokio::test]
+async fn test_response_set_header_replaces_any_case() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "OK" | response set {headers: {X-Thing: "1"}} | response set {headers: {x-thing: "2"}}
+        }"#,
+    )
+    .await;
+    assert_eq!(header_values(&resp, "x-thing"), vec!["2"]);
+}
+
+#[tokio::test]
+async fn test_response_set_set_cookie_accumulates() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "OK" | cookie set "session" "abc123" | response set {headers: {set-cookie: "theme=dark"}}
+        }"#,
+    )
+    .await;
+    let cookies = header_values(&resp, "set-cookie");
+    assert_eq!(cookies.len(), 2);
+    assert!(cookies.iter().any(|c| c.contains("session=abc123")));
+    assert!(cookies.iter().any(|c| c == "theme=dark"));
+}
+
+#[tokio::test]
+async fn test_response_redirect() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "" | response redirect "/login"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    assert_eq!(header_values(&resp, "location"), vec!["/login"]);
+}
+
+#[tokio::test]
+async fn test_response_redirect_status() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "" | response redirect "/" --status 303
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 303);
+    assert_eq!(header_values(&resp, "location"), vec!["/"]);
+}
+
+#[tokio::test]
+async fn test_response_redirect_drops_body() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "password=hunter2" | response redirect "/login"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    assert_eq!(header_values(&resp, "location"), vec!["/login"]);
+    assert!(header_values(&resp, "content-type").is_empty());
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(body.is_empty());
+}
+
+#[tokio::test]
+async fn test_response_redirect_alone_in_handler() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            response redirect "/login"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    assert_eq!(header_values(&resp, "location"), vec!["/login"]);
+    assert!(header_values(&resp, "content-type").is_empty());
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(body.is_empty());
+}
+
+#[tokio::test]
+async fn test_response_redirect_after_cookie_set_on_null_keeps_cookie() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            null | cookie set "session" "abc123" | response redirect "/"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    let cookies = header_values(&resp, "set-cookie");
+    assert_eq!(cookies.len(), 1);
+    assert!(cookies[0].contains("session=abc123"));
+}
+
+#[tokio::test]
+async fn test_response_redirect_after_cookie_set_keeps_cookie() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "" | cookie set "session" "abc123" | response redirect "/"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    assert_eq!(header_values(&resp, "location"), vec!["/"]);
+    let cookies = header_values(&resp, "set-cookie");
+    assert_eq!(cookies.len(), 1);
+    assert!(cookies[0].contains("session=abc123"));
+}
+
+#[tokio::test]
+async fn test_response_redirect_replaces_location() {
+    let resp = response_set_response(
+        r#"{|req|
+            use http-nu/http *
+            "" | response set {headers: {Location: "/old"}} | response redirect "/new"
+        }"#,
+    )
+    .await;
+    assert_eq!(resp.status(), 302);
+    assert_eq!(header_values(&resp, "location"), vec!["/new"]);
+}
