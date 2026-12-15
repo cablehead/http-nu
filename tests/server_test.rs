@@ -4,6 +4,11 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
 use tokio::time::timeout;
 
+// How long a test waits for http-nu to print its address. A busy CI runner
+// has taken over 5 seconds to start one with a store; a server that starts
+// promptly returns at once, so the margin costs nothing.
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Path to a binary built by another workspace member, such as nu_plugin_test.
 /// Cargo only names this package's own binaries (CARGO_BIN_EXE_*), and they
 /// sit in the same folder as the other members' binaries.
@@ -117,7 +122,7 @@ impl TestServer {
             }
         });
 
-        let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+        let address = timeout(START_WAIT, addr_rx)
             .await
             .expect("Failed to get address from http-nu server")
             .expect("Channel closed before address received");
@@ -1639,7 +1644,7 @@ async fn test_watch_file_reload_on_change() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Failed to get address")
         .expect("Channel closed");
@@ -1738,7 +1743,7 @@ async fn test_watch_directory_change_triggers_reload() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Failed to get address")
         .expect("Channel closed");
@@ -1839,7 +1844,7 @@ async fn test_watch_ignores_store_writes() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Failed to get address")
         .expect("Channel closed");
@@ -1963,7 +1968,7 @@ async fn test_stdin_one_shot() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Server didn't start")
         .expect("Channel closed");
@@ -2004,7 +2009,7 @@ async fn test_watch_stdin_dynamic_reload() {
     write_script(&mut stdin, r#"{|req| "1"}"#).await;
 
     // Wait for server to start
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Server didn't start")
         .expect("Channel closed");
@@ -2427,7 +2432,7 @@ async fn test_sse_cancelled_on_hot_reload() {
     stdin.flush().await.unwrap();
 
     // Wait for server to start
-    let address = tokio::time::timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = tokio::time::timeout(START_WAIT, addr_rx)
         .await
         .expect("Server didn't start")
         .expect("Channel closed");
@@ -2523,7 +2528,7 @@ async fn test_sse_cancelled_on_hot_reload_with_brotli() {
     stdin.write_all(b"\0").await.unwrap();
     stdin.flush().await.unwrap();
 
-    let address = tokio::time::timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = tokio::time::timeout(START_WAIT, addr_rx)
         .await
         .expect("Server didn't start")
         .expect("Channel closed");
@@ -2650,7 +2655,7 @@ async fn test_watch_topic_reload_on_append() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Failed to get address")
         .expect("Channel closed");
@@ -2799,7 +2804,7 @@ async fn test_watch_topic_reload_picks_up_module_changes() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Failed to get address")
         .expect("Channel closed");
@@ -3628,7 +3633,7 @@ async fn test_log_leaves_out_secrets() {
         }
     });
 
-    let address = timeout(std::time::Duration::from_secs(5), addr_rx)
+    let address = timeout(START_WAIT, addr_rx)
         .await
         .expect("Failed to get address")
         .expect("Channel closed");
