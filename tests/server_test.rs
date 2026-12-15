@@ -338,6 +338,26 @@ async fn test_server_tls_socket() {
 }
 
 #[tokio::test]
+async fn test_server_tls_idle_client_does_not_block_others() {
+    // A client that connects and never starts its TLS handshake must not hold
+    // up the clients after it.
+    let server = TestServer::new("127.0.0.1:0", "{|req| $req.method}", true).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+
+    let port = server.address.split(':').next_back().unwrap();
+    let _idle = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}"))
+        .await
+        .expect("Failed to connect the idle client");
+
+    let output = timeout(std::time::Duration::from_secs(5), server.curl_tls(""))
+        .await
+        .expect("A client that never started its handshake blocked the next one");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout.trim(), "GET");
+}
+
+#[tokio::test]
 async fn test_server_static_files() {
     let tmp = tempfile::tempdir().unwrap();
     let file_path = tmp.path().join("test.txt");

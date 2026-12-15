@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use rustls::ServerConfig;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpListener;
 #[cfg(unix)]
 use tokio::net::UnixListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
 #[cfg(windows)]
@@ -91,6 +91,31 @@ impl<T: AsyncRead + AsyncWrite> AsyncReadWrite for T {}
 
 pub type AsyncReadWriteBox = Box<dyn AsyncReadWrite + Unpin + Send>;
 
+/// A connection the listener has taken, with its TLS handshake, if it has
+/// one, still to run.
+pub enum Accepted {
+    Plain(AsyncReadWriteBox),
+    Tls(TlsAcceptor, TcpStream),
+}
+
+impl Accepted {
+    /// Runs the TLS handshake, if there is one. Call it on the connection's
+    /// own task, so a client that never finishes its handshake holds up only
+    /// itself, and not the loop that accepts every connection.
+    pub async fn ready(self) -> io::Result<AsyncReadWriteBox> {
+        match self {
+            Accepted::Plain(stream) => Ok(stream),
+            Accepted::Tls(acceptor, stream) => match acceptor.accept(stream).await {
+                Ok(tls_stream) => Ok(Box::new(tls_stream) as AsyncReadWriteBox),
+                Err(e) => Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("TLS error: {e}"),
+                )),
+            },
+        }
+    }
+}
+
 pub struct TlsConfig {
     pub config: Arc<ServerConfig>,
     acceptor: TlsAcceptor,
@@ -161,43 +186,30 @@ pub enum Listener {
 }
 
 impl Listener {
-    pub async fn accept(
-        &mut self,
-    ) -> io::Result<(AsyncReadWriteBox, Option<std::net::SocketAddr>)> {
+    /// Takes the next connection. A TLS connection comes back before its
+    /// handshake: [`Accepted::ready`] runs it.
+    pub async fn accept(&mut self) -> io::Result<(Accepted, Option<std::net::SocketAddr>)> {
         match self {
             Listener::Tcp {
                 listener,
                 tls_config,
             } => {
                 let (stream, addr) = listener.accept().await?;
-
-                let stream = if let Some(tls) = tls_config {
-                    // Handle TLS connection
-                    match tls.acceptor.accept(stream).await {
-                        Ok(tls_stream) => Box::new(tls_stream) as AsyncReadWriteBox,
-                        Err(e) => {
-                            return Err(io::Error::new(
-                                io::ErrorKind::ConnectionAborted,
-                                format!("TLS error: {e}"),
-                            ));
-                        }
-                    }
-                } else {
-                    // Handle plain TCP connection
-                    Box::new(stream)
+                let accepted = match tls_config {
+                    Some(tls) => Accepted::Tls(tls.acceptor.clone(), stream),
+                    None => Accepted::Plain(Box::new(stream)),
                 };
-
-                Ok((stream, Some(addr)))
+                Ok((accepted, Some(addr)))
             }
             #[cfg(unix)]
             Listener::Unix(listener) => {
                 let (stream, _) = listener.accept().await?;
-                Ok((Box::new(stream), None))
+                Ok((Accepted::Plain(Box::new(stream)), None))
             }
             #[cfg(windows)]
             Listener::Unix(listener) => {
                 let (stream, _) = listener.accept().await?;
-                Ok((Box::new(stream), None))
+                Ok((Accepted::Plain(Box::new(stream)), None))
             }
         }
     }
@@ -403,7 +415,8 @@ mod tests {
             Ok(Box::new(stream) as AsyncReadWriteBox)
         });
 
-        let (mut serve, _) = listener.accept().await.unwrap();
+        let (accepted, _) = listener.accept().await.unwrap();
+        let mut serve = accepted.ready().await.unwrap();
         let want = b"Hello from server!";
         serve.write_all(want).await.unwrap();
         drop(serve);
