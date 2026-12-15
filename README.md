@@ -1054,6 +1054,15 @@ use http-nu/router *
       {status: "ok"}
     })
 
+    # Closure test: a record matches and becomes ctx, null passes
+    (route {|req|
+      if ($req.path | str starts-with "/files/") {
+        {name: ($req.path | str substring 7..)}
+      }
+    } {|req ctx|
+      $"File: ($ctx.name)"
+    })
+
     # Fallback (always matches)
     (route true {|req ctx|
       "Not Found" | metadata set { merge {'http.response': {status: 404}} }
