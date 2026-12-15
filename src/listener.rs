@@ -102,11 +102,23 @@ impl Accepted {
     /// Runs the TLS handshake, if there is one. Call it on the connection's
     /// own task, so a client that never finishes its handshake holds up only
     /// itself, and not the loop that accepts every connection.
-    pub async fn ready(self) -> io::Result<AsyncReadWriteBox> {
+    ///
+    /// Also returns the client's certificate, as DER, when the handshake
+    /// asked for one (--tls-client-ca) and the client sent it: the first in
+    /// its chain, already verified.
+    pub async fn ready(self) -> io::Result<(AsyncReadWriteBox, Option<Vec<u8>>)> {
         match self {
-            Accepted::Plain(stream) => Ok(stream),
+            Accepted::Plain(stream) => Ok((stream, None)),
             Accepted::Tls(acceptor, stream) => match acceptor.accept(stream).await {
-                Ok(tls_stream) => Ok(Box::new(tls_stream) as AsyncReadWriteBox),
+                Ok(tls_stream) => {
+                    let client_cert = tls_stream
+                        .get_ref()
+                        .1
+                        .peer_certificates()
+                        .and_then(|chain| chain.first())
+                        .map(|cert| cert.to_vec());
+                    Ok((Box::new(tls_stream) as AsyncReadWriteBox, client_cert))
+                }
                 Err(e) => Err(io::Error::new(
                     io::ErrorKind::ConnectionAborted,
                     format!("TLS error: {e}"),
@@ -121,8 +133,15 @@ pub struct TlsConfig {
     acceptor: TlsAcceptor,
 }
 
+/// Mutual TLS: the certificate authorities whose client certificates the
+/// server accepts, and whether a client may connect without one.
+pub struct ClientCa {
+    pub path: PathBuf,
+    pub optional: bool,
+}
+
 impl TlsConfig {
-    pub fn from_pem(pem_path: PathBuf) -> io::Result<Self> {
+    pub fn from_pem(pem_path: PathBuf, client_ca: Option<ClientCa>) -> io::Result<Self> {
         let pem = std::fs::File::open(&pem_path).map_err(|e| {
             io::Error::new(
                 io::ErrorKind::NotFound,
@@ -158,12 +177,14 @@ impl TlsConfig {
             })?
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "No private key found"))?;
 
-        let mut config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .map_err(|e| {
-                io::Error::new(io::ErrorKind::InvalidData, format!("TLS config error: {e}"))
-            })?;
+        let builder = rustls::ServerConfig::builder();
+        let builder = match client_ca {
+            None => builder.with_no_client_auth(),
+            Some(ca) => builder.with_client_cert_verifier(client_verifier(&ca)?),
+        };
+        let mut config = builder.with_single_cert(certs, key).map_err(|e| {
+            io::Error::new(io::ErrorKind::InvalidData, format!("TLS config error: {e}"))
+        })?;
 
         // Enable HTTP/2 via ALPN (advertise h2 first, then http/1.1)
         config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
@@ -172,6 +193,34 @@ impl TlsConfig {
         let acceptor = TlsAcceptor::from(config.clone());
         Ok(Self { config, acceptor })
     }
+}
+
+/// Checks each client's certificate against the authorities in `ca.path`.
+/// Unless `ca.optional`, a client without one is refused in the handshake.
+fn client_verifier(
+    ca: &ClientCa,
+) -> io::Result<Arc<dyn rustls::server::danger::ClientCertVerifier>> {
+    let invalid = |e: String| io::Error::new(io::ErrorKind::InvalidData, e);
+    let pem = std::fs::File::open(&ca.path).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Failed to open client CA file {}: {}", ca.path.display(), e),
+        )
+    })?;
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls_pemfile::certs(&mut std::io::BufReader::new(pem)) {
+        let cert = cert.map_err(|e| invalid(format!("Invalid client CA certificate: {e}")))?;
+        roots
+            .add(cert)
+            .map_err(|e| invalid(format!("Invalid client CA certificate: {e}")))?;
+    }
+    let mut builder = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots));
+    if ca.optional {
+        builder = builder.allow_unauthenticated();
+    }
+    builder
+        .build()
+        .map_err(|e| invalid(format!("Client CA error: {e}")))
 }
 
 pub enum Listener {
@@ -416,7 +465,7 @@ mod tests {
         });
 
         let (accepted, _) = listener.accept().await.unwrap();
-        let mut serve = accepted.ready().await.unwrap();
+        let (mut serve, _) = accepted.ready().await.unwrap();
         let want = b"Hello from server!";
         serve.write_all(want).await.unwrap();
         drop(serve);

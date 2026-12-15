@@ -70,6 +70,38 @@ pub struct Request {
     pub uri: http::Uri,
     pub path: String,
     pub query: HashMap<String, String>,
+    /// The client's verified certificate, with --tls-client-ca
+    #[serde(skip)]
+    pub client_cert: Option<ClientCert>,
+}
+
+/// A client's verified TLS certificate (mutual TLS), as a handler sees it in
+/// `$req.client_cert`. The connection's task parses it once, after the
+/// handshake, and adds it to each of the connection's requests.
+#[derive(Clone, Debug)]
+pub struct ClientCert {
+    pub subject: String,
+    pub issuer: String,
+    pub serial: String,
+    pub not_after: i64,
+    pub sha256: String,
+}
+
+impl ClientCert {
+    pub fn from_der(der: &[u8]) -> Option<Self> {
+        use sha2::Digest;
+        let (_, cert) = x509_parser::parse_x509_certificate(der).ok()?;
+        Some(Self {
+            subject: cert.subject().to_string(),
+            issuer: cert.issuer().to_string(),
+            serial: cert.raw_serial_as_string(),
+            not_after: cert.validity().not_after.timestamp(),
+            sha256: sha2::Sha256::digest(der)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+        })
+    }
 }
 
 pub fn request_to_value(request: &Request, span: Span) -> Value {
@@ -112,6 +144,18 @@ pub fn request_to_value(request: &Request, span: Span) -> Value {
         query_record.push(key.clone(), Value::string(value.clone(), span));
     }
     record.push("query", Value::record(query_record, span));
+
+    if let Some(cert) = &request.client_cert {
+        let mut c = Record::new();
+        c.push("subject", Value::string(cert.subject.clone(), span));
+        c.push("issuer", Value::string(cert.issuer.clone(), span));
+        c.push("serial", Value::string(cert.serial.clone(), span));
+        if let Some(t) = chrono::DateTime::from_timestamp(cert.not_after, 0) {
+            c.push("not_after", Value::date(t.fixed_offset(), span));
+        }
+        c.push("sha256", Value::string(cert.sha256.clone(), span));
+        record.push("client_cert", Value::record(c, span));
+    }
 
     Value::record(record, span)
 }
