@@ -168,6 +168,10 @@ where
                     .collect()
             })
             .unwrap_or_else(std::collections::HashMap::new),
+        client_cert: parts
+            .extensions
+            .get::<crate::request::ClientCert>()
+            .cloned(),
     };
 
     // Phase 1: Log request

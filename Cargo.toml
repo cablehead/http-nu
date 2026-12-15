@@ -50,6 +50,8 @@ arc-swap = "1.7"
 rustls = { version = "0.23.28", features = ["aws_lc_rs"] }
 rustls-pemfile = "2.1.0"
 tokio-rustls = "0.26.0"
+x509-parser = "0.17"
+sha2 = "0.10"
 scru128 = { version = "3", features = ["serde"] }
 miette = "7"
 crossterm = "0.29"

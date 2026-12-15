@@ -351,6 +351,37 @@ $ curl -k --http2 -si https://localhost:3001 | head -1
 HTTP/2 200
 ```
 
+#### Client certificates (mutual TLS)
+
+`--tls-client-ca` takes a PEM file of certificate authorities. Each client must
+then show a certificate one of them signed. Without one, or with one from
+another authority, the TLS handshake fails and the closure never runs. The
+client's certificate reaches the closure as `$req.client_cert`:
+
+```bash
+$ http-nu :3001 --tls combined.pem --tls-client-ca ca.pem -c '{|req| $req.client_cert.subject}'
+$ curl -k --cert alice.pem https://localhost:3001
+O=http-nu tests, CN=alice
+```
+
+`$req.client_cert` holds the certificate's `subject`, `issuer`, `serial`,
+`not_after` (a date) and `sha256` (its fingerprint, in hex).
+
+With `--tls-client-optional`, a client without a certificate connects too, and
+its requests have no `$req.client_cert`. A certificate it does show must still
+come from one of the authorities:
+
+```bash
+$ http-nu :3001 --tls combined.pem --tls-client-ca ca.pem --tls-client-optional -c '{|req| $req.client_cert?.subject? | default "anonymous"}'
+$ curl -k https://localhost:3001
+anonymous
+$ curl -k --cert alice.pem https://localhost:3001
+O=http-nu tests, CN=alice
+```
+
+`tests/gen-mtls-certs.sh` makes an authority and certificates to try it with.
+The authorities file is read once, when http-nu starts.
+
 ### Logging
 
 Control log output with `--log-format`:

@@ -19,7 +19,13 @@ struct TestServer {
 
 impl TestServer {
     async fn new(addr: &str, closure: &str, tls: bool) -> Self {
-        Self::new_with_options(addr, closure, tls, &[], None, false).await
+        Self::new_with_options(addr, closure, tls, &[], None, false, &[]).await
+    }
+
+    /// A server started with extra command line arguments, such as
+    /// `--tls` with a certificate of its own.
+    async fn new_with_args(addr: &str, closure: &str, args: &[&str]) -> Self {
+        Self::new_with_options(addr, closure, false, &[], None, false, args).await
     }
 
     async fn new_with_plugins(
@@ -28,11 +34,11 @@ impl TestServer {
         tls: bool,
         plugins: &[std::path::PathBuf],
     ) -> Self {
-        Self::new_with_options(addr, closure, tls, plugins, None, false).await
+        Self::new_with_options(addr, closure, tls, plugins, None, false, &[]).await
     }
 
     async fn new_with_store(addr: &str, closure: &str, store_path: &std::path::Path) -> Self {
-        Self::new_with_options(addr, closure, false, &[], Some(store_path), false).await
+        Self::new_with_options(addr, closure, false, &[], Some(store_path), false, &[]).await
     }
 
     async fn new_with_store_and_services(
@@ -40,7 +46,7 @@ impl TestServer {
         closure: &str,
         store_path: &std::path::Path,
     ) -> Self {
-        Self::new_with_options(addr, closure, false, &[], Some(store_path), true).await
+        Self::new_with_options(addr, closure, false, &[], Some(store_path), true, &[]).await
     }
 
     async fn new_with_options(
@@ -50,6 +56,7 @@ impl TestServer {
         plugins: &[std::path::PathBuf],
         store_path: Option<&std::path::Path>,
         services: bool,
+        args: &[&str],
     ) -> Self {
         let mut cmd = tokio::process::Command::new(assert_cmd::cargo::cargo_bin!("http-nu"));
         cmd.arg("--log-format").arg("jsonl");
@@ -68,6 +75,7 @@ impl TestServer {
         }
 
         cmd.arg(addr).arg("-c").arg(closure);
+        cmd.args(args);
 
         if tls {
             cmd.arg("--tls").arg("tests/combined.pem");
@@ -335,6 +343,113 @@ async fn test_server_tls_socket() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(stdout.trim(), "GET");
+}
+
+/// A GET over TLS that trusts tests/mtls-ca.pem for the server's certificate
+/// and, given `client`, sends that PEM's certificate and key. Returns the
+/// whole response, or the error that ended the connection.
+async fn mtls_get(address: &str, client: Option<&str>) -> std::io::Result<String> {
+    use tokio::io::AsyncReadExt;
+
+    let pem = |path: &str| std::io::BufReader::new(std::fs::File::open(path).unwrap());
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls_pemfile::certs(&mut pem("tests/mtls-ca.pem")) {
+        roots.add(cert.unwrap()).unwrap();
+    }
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots);
+    let config = match client {
+        Some(path) => {
+            let certs = rustls_pemfile::certs(&mut pem(path))
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            let key = rustls_pemfile::private_key(&mut pem(path))
+                .unwrap()
+                .unwrap();
+            builder.with_client_auth_cert(certs, key).unwrap()
+        }
+        None => builder.with_no_client_auth(),
+    };
+
+    let port = address.split(':').next_back().unwrap();
+    let tcp = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}")).await?;
+    let name = rustls::pki_types::ServerName::try_from("localhost").unwrap();
+    let mut tls = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config))
+        .connect(name, tcp)
+        .await?;
+    tls.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await?;
+    let mut response = String::new();
+    tls.read_to_string(&mut response).await?;
+    Ok(response)
+}
+
+/// True when the server refused the connection with the TLS alert `alert`,
+/// such as CertificateRequired or UnknownCA, before any response.
+fn refused(response: &std::io::Result<String>, alert: &str) -> bool {
+    matches!(response, Err(e) if format!("{e:?}").contains(alert))
+}
+
+#[tokio::test]
+async fn test_server_mtls_client_cert_required() {
+    let server = TestServer::new_with_args(
+        "127.0.0.1:0",
+        "{|req| $req.client_cert.subject}",
+        &[
+            "--tls",
+            "tests/mtls-server.pem",
+            "--tls-client-ca",
+            "tests/mtls-ca.pem",
+        ],
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+
+    // A certificate from the trusted authority reaches the handler.
+    let response = mtls_get(&server.address, Some("tests/mtls-alice.pem")).await;
+    let response = response.expect("alice's certificate was refused");
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("CN=alice"), "{response}");
+
+    // No certificate, or one from another authority, is refused in the
+    // handshake.
+    let response = mtls_get(&server.address, None).await;
+    assert!(refused(&response, "CertificateRequired"), "{response:?}");
+    let response = mtls_get(&server.address, Some("tests/mtls-mallory.pem")).await;
+    assert!(refused(&response, "UnknownCA"), "{response:?}");
+}
+
+#[tokio::test]
+async fn test_server_mtls_client_cert_optional() {
+    let server = TestServer::new_with_args(
+        "127.0.0.1:0",
+        r#"{|req| $req.client_cert?.subject? | default "no client certificate"}"#,
+        &[
+            "--tls",
+            "tests/mtls-server.pem",
+            "--tls-client-ca",
+            "tests/mtls-ca.pem",
+            "--tls-client-optional",
+        ],
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+
+    // Without a certificate the request reaches the handler, with no
+    // $req.client_cert.
+    let response = mtls_get(&server.address, None).await.unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains("no client certificate"), "{response}");
+
+    let response = mtls_get(&server.address, Some("tests/mtls-alice.pem")).await;
+    assert!(response.unwrap().contains("CN=alice"));
+
+    // A certificate from another authority is still refused.
+    let response = mtls_get(&server.address, Some("tests/mtls-mallory.pem")).await;
+    assert!(refused(&response, "UnknownCA"), "{response:?}");
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use clap::Parser;
 use http_nu::{
     engine::{off_runtime, script_to_engine, HttpNuOptions},
     handler::{handle, AppConfig, ConnectionClosed},
-    listener::TlsConfig,
+    listener::{ClientCa, TlsConfig},
     logging::{
         self, init_broadcast, log_reloaded, log_started, log_stop_timed_out, log_stopped,
         log_stopping, run_human_handler, run_jsonl_handler, StartupOptions,
@@ -38,6 +38,15 @@ struct Args {
     /// Path to PEM file containing certificate and private key
     #[clap(short, long)]
     tls: Option<PathBuf>,
+
+    /// PEM file of the certificate authorities whose client certificates to
+    /// accept (mutual TLS); a client without one is refused
+    #[clap(long = "tls-client-ca", requires = "tls")]
+    tls_client_ca: Option<PathBuf>,
+
+    /// With --tls-client-ca, let a client without a certificate connect too
+    #[clap(long = "tls-client-optional", requires = "tls_client_ca")]
+    tls_client_optional: bool,
 
     /// Load a Nushell plugin from the specified path (can be used multiple times)
     #[clap(long = "plugin", global = true, value_parser)]
@@ -351,6 +360,7 @@ async fn stdin_source(watch: bool, base_engine: Engine, tx: mpsc::Sender<Engine>
 async fn serve(
     addr: String,
     tls: Option<PathBuf>,
+    client_ca: Option<ClientCa>,
     mut rx: mpsc::Receiver<Engine>,
     config: AppConfig,
     start_time: std::time::Instant,
@@ -385,7 +395,7 @@ async fn serve(
 
     // Configure TLS if enabled
     let tls_config = if let Some(pem_path) = tls {
-        Some(TlsConfig::from_pem(pem_path)?)
+        Some(TlsConfig::from_pem(pem_path, client_ca)?)
     } else {
         None
     };
@@ -433,14 +443,17 @@ async fn serve(
                         // task: a client that never finishes it holds up only
                         // itself, while the loop goes on accepting others.
                         tokio::task::spawn(async move {
-                            let stream = match accepted.ready().await {
-                                Ok(stream) => stream,
+                            let (stream, client_cert) = match accepted.ready().await {
+                                Ok(ready) => ready,
                                 Err(err) => {
                                     logging::log_error(&format!("Error accepting connection: {err}"));
                                     return;
                                 }
                             };
                             let io = TokioIo::new(stream);
+                            let client_cert = client_cert
+                                .as_deref()
+                                .and_then(http_nu::request::ClientCert::from_der);
 
                             // Cancelled once hyper is done with this connection,
                             // including when the client hangs up mid-request:
@@ -451,6 +464,9 @@ async fn serve(
                             let service = service_fn(move |mut req: hyper::Request<_>| {
                                 req.extensions_mut()
                                     .insert(ConnectionClosed(conn_closed.clone()));
+                                if let Some(cert) = &client_cert {
+                                    req.extensions_mut().insert(cert.clone());
+                                }
                                 handle(engine.clone(), remote_addr, config.clone(), req)
                             });
 
@@ -837,9 +853,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         datastar_rocket: args.datastar_rocket,
     };
 
+    let client_ca = args.tls_client_ca.map(|path| ClientCa {
+        path,
+        optional: args.tls_client_optional,
+    });
     serve(
         addr,
         args.tls,
+        client_ca,
         rx,
         AppConfig {
             trusted_proxies: args.trust_proxies,
