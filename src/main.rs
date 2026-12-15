@@ -423,30 +423,43 @@ async fn serve(
         tokio::select! {
             result = listener.accept() => {
                 match result {
-                    Ok((stream, remote_addr)) => {
-                        let io = TokioIo::new(stream);
+                    Ok((accepted, remote_addr)) => {
                         let engine = engine.clone();
                         let config = config.clone();
+                        let http_builder = http_builder.clone();
+                        let watcher = graceful.watcher();
 
-                        // Cancelled once hyper is done with this connection,
-                        // including when the client hangs up mid-request:
-                        // kills whatever its requests are still running.
-                        let closed = CancellationToken::new();
-                        let conn_closed = closed.clone();
-
-                        let service = service_fn(move |mut req: hyper::Request<_>| {
-                            req.extensions_mut()
-                                .insert(ConnectionClosed(conn_closed.clone()));
-                            handle(engine.clone(), remote_addr, config.clone(), req)
-                        });
-
-                        // serve_connection_with_upgrades supports HTTP/1 and HTTP/2
-                        let conn = http_builder.serve_connection_with_upgrades(io, service);
-
-                        // Watch this connection for graceful shutdown
-                        let conn = graceful.watch(conn.into_owned());
-
+                        // The TLS handshake runs here, on the connection's own
+                        // task: a client that never finishes it holds up only
+                        // itself, while the loop goes on accepting others.
                         tokio::task::spawn(async move {
+                            let stream = match accepted.ready().await {
+                                Ok(stream) => stream,
+                                Err(err) => {
+                                    logging::log_error(&format!("Error accepting connection: {err}"));
+                                    return;
+                                }
+                            };
+                            let io = TokioIo::new(stream);
+
+                            // Cancelled once hyper is done with this connection,
+                            // including when the client hangs up mid-request:
+                            // kills whatever its requests are still running.
+                            let closed = CancellationToken::new();
+                            let conn_closed = closed.clone();
+
+                            let service = service_fn(move |mut req: hyper::Request<_>| {
+                                req.extensions_mut()
+                                    .insert(ConnectionClosed(conn_closed.clone()));
+                                handle(engine.clone(), remote_addr, config.clone(), req)
+                            });
+
+                            // serve_connection_with_upgrades supports HTTP/1 and HTTP/2
+                            let conn = http_builder.serve_connection_with_upgrades(io, service);
+
+                            // Watch this connection for graceful shutdown
+                            let conn = watcher.watch(conn.into_owned());
+
                             let _closed = closed.drop_guard();
                             if let Err(err) = conn.await {
                                 // Suppress errors normal for client disconnect
