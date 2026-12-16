@@ -26,6 +26,9 @@ pub struct StartupOptions {
     pub watch: bool,
     pub tls: Option<String>,
     pub store: Option<String>,
+    /// How long opening (or creating) the store took, before startup_ms
+    /// starts counting
+    pub store_ms: Option<u64>,
     pub topic: Option<String>,
     pub expose: Option<String>,
     pub services: bool,
@@ -437,6 +440,7 @@ pub fn run_jsonl_handler(rx: broadcast::Receiver<Event>) -> std::thread::JoinHan
                         "watch": options.watch,
                         "tls": options.tls,
                         "store": options.store,
+                        "store_ms": options.store_ms,
                         "topic": options.topic,
                         "expose": options.expose,
                         "services": options.services,
@@ -684,7 +688,10 @@ pub fn run_human_handler(rx: broadcast::Receiver<Event>) -> std::thread::JoinHan
 
                     let mut xs_opts = Vec::new();
                     if let Some(ref store) = options.store {
-                        xs_opts.push(store.to_string());
+                        xs_opts.push(match options.store_ms {
+                            Some(ms) => format!("{store} (opened in {ms}ms)"),
+                            None => store.to_string(),
+                        });
                     }
                     if let Some(ref topic) = options.topic {
                         xs_opts.push(format!("topic:{topic}"));

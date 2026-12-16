@@ -412,6 +412,9 @@ $ http-nu --log-format jsonl :3001 '{|req| "hello"}'
 
 Lifecycle events: `started`, `reloaded`, `stopping`, `stopped`, `stop_timed_out`
 
+With `--store`, `started` also carries `store_ms`: how long opening the store
+took, which `startup_ms` doesn't count.
+
 Only these headers are logged, for both requests and responses: `host`,
 `user-agent`, `accept`, `content-type`, `content-length`, `content-encoding`,
 `cache-control`. Query values are logged empty: `/p?token=abc&page=2` is logged
