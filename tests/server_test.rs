@@ -17,6 +17,90 @@ fn workspace_bin(name: &str) -> PathBuf {
         .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
+/// A started http-nu's output, followed until it prints its address. Every
+/// line goes to the test's stderr, and is kept, so a wait that gives up can
+/// say what http-nu printed.
+struct Startup {
+    address: tokio::sync::oneshot::Receiver<String>,
+    printed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    since: std::time::Instant,
+}
+
+/// Follows a spawned http-nu's stdout and stderr (whichever are piped), and
+/// takes its address from the jsonl `started` line.
+fn follow(child: &mut Child) -> Startup {
+    follow_with(child, |_| {})
+}
+
+/// As `follow`, handing each stdout line to `on_line` as well, for a test
+/// that reads the log.
+fn follow_with(child: &mut Child, mut on_line: impl FnMut(&str) + Send + 'static) -> Startup {
+    let printed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (tx, address) = tokio::sync::oneshot::channel();
+    let stdout = child.stdout.take().expect("http-nu's stdout is piped");
+    let kept = printed.clone();
+    tokio::spawn(async move {
+        let mut tx = Some(tx);
+        let mut reader = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = reader.next_line().await {
+            eprintln!("[HTTP-NU STDOUT] {line}");
+            kept.lock().unwrap().push(format!("stdout: {line}"));
+            if tx.is_some() {
+                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
+                    if let Some(addr) = json.get("address").and_then(|a| a.as_str()) {
+                        let _ = tx.take().unwrap().send(addr.trim().to_string());
+                    }
+                }
+            }
+            on_line(&line);
+        }
+    });
+    if let Some(stderr) = child.stderr.take() {
+        let kept = printed.clone();
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                eprintln!("[HTTP-NU STDERR] {line}");
+                kept.lock().unwrap().push(format!("stderr: {line}"));
+            }
+        });
+    }
+    Startup {
+        address,
+        printed,
+        since: std::time::Instant::now(),
+    }
+}
+
+impl Startup {
+    /// The address, waiting up to START_WAIT. A wait that gives up says how
+    /// long it waited and every line http-nu printed by then.
+    async fn address(self) -> String {
+        let waited = timeout(START_WAIT, self.address).await;
+        let printed = || {
+            let lines = self.printed.lock().unwrap();
+            if lines.is_empty() {
+                " nothing".to_string()
+            } else {
+                format!(":\n{}", lines.join("\n"))
+            }
+        };
+        match waited {
+            Ok(Ok(address)) => address,
+            Ok(Err(_)) => panic!(
+                "http-nu's output ended after {:.1?} without an address; it printed{}",
+                self.since.elapsed(),
+                printed()
+            ),
+            Err(_) => panic!(
+                "http-nu printed no address in {:.1?}; it printed{}",
+                self.since.elapsed(),
+                printed()
+            ),
+        }
+    }
+}
+
 struct TestServer {
     child: Child,
     address: String,
@@ -92,40 +176,7 @@ impl TestServer {
             .spawn()
             .expect("Failed to start http-nu server");
 
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
-
-        let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-        // Spawn tasks to read output
-        let mut addr_tx = Some(addr_tx);
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                eprintln!("[HTTP-NU STDOUT] {line}");
-                if addr_tx.is_some() {
-                    if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                        if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                            if let Some(tx) = addr_tx.take() {
-                                let _ = tx.send(addr_str.trim().to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        });
-
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                eprintln!("[HTTP-NU STDERR] {line}");
-            }
-        });
-
-        let address = timeout(START_WAIT, addr_rx)
-            .await
-            .expect("Failed to get address from http-nu server")
-            .expect("Channel closed before address received");
+        let address = follow(&mut child).address().await;
 
         Self { child, address }
     }
@@ -218,15 +269,12 @@ impl TestServerWithStdin {
     /// Spawn the server process and return handles, but don't send any script yet.
     /// The server will wait for a valid script before emitting the "start" message.
     /// Note: This uses -w flag for watch mode (required for stdin to work).
-    fn spawn(addr: &str, tls: bool) -> (Child, ChildStdin, tokio::sync::oneshot::Receiver<String>) {
+    fn spawn(addr: &str, tls: bool) -> (Child, ChildStdin, Startup) {
         Self::spawn_with_watch(addr, tls)
     }
 
     /// Spawn the server with -w flag for watch mode
-    fn spawn_with_watch(
-        addr: &str,
-        tls: bool,
-    ) -> (Child, ChildStdin, tokio::sync::oneshot::Receiver<String>) {
+    fn spawn_with_watch(addr: &str, tls: bool) -> (Child, ChildStdin, Startup) {
         let mut cmd = tokio::process::Command::new(assert_cmd::cargo::cargo_bin!("http-nu"));
         cmd.arg("--log-format").arg("jsonl");
         cmd.arg(addr).arg("-").arg("-w");
@@ -243,37 +291,8 @@ impl TestServerWithStdin {
             .expect("Failed to start http-nu server");
 
         let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let stderr = child.stderr.take().unwrap();
-
-        let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-        // Spawn tasks to read output
-        let mut addr_tx = Some(addr_tx);
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                eprintln!("[HTTP-NU STDOUT] {line}");
-                if addr_tx.is_some() {
-                    if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                        if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                            if let Some(tx) = addr_tx.take() {
-                                let _ = tx.send(addr_str.trim().to_string());
-                            }
-                        }
-                    }
-                }
-            }
-        });
-
-        tokio::spawn(async move {
-            let mut reader = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
-                eprintln!("[HTTP-NU STDERR] {line}");
-            }
-        });
-
-        (child, stdin, addr_rx)
+        let startup = follow(&mut child);
+        (child, stdin, startup)
     }
 
     async fn write_script(&mut self, script: &str) {
@@ -1615,39 +1634,7 @@ async fn test_watch_file_reload_on_change() {
         .spawn()
         .expect("Failed to start http-nu server");
 
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-    let mut addr_tx = Some(addr_tx);
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDOUT] {line}");
-            if addr_tx.is_some() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDERR] {line}");
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Failed to get address")
-        .expect("Channel closed");
+    let address = follow(&mut child).address().await;
 
     // Verify initial response
     let output = tokio::process::Command::new("curl")
@@ -1714,39 +1701,7 @@ async fn test_watch_directory_change_triggers_reload() {
         .spawn()
         .expect("Failed to start http-nu server");
 
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-    let mut addr_tx = Some(addr_tx);
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDOUT] {line}");
-            if addr_tx.is_some() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDERR] {line}");
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Failed to get address")
-        .expect("Channel closed");
+    let address = follow(&mut child).address().await;
 
     // Verify initial response
     let output = tokio::process::Command::new("curl")
@@ -1785,7 +1740,6 @@ async fn test_watch_directory_change_triggers_reload() {
 async fn test_watch_ignores_store_writes() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    use tokio::io::{AsyncBufReadExt, BufReader};
 
     let tmp = tempfile::tempdir().unwrap();
     let script_path = tmp.path().join("serve.nu");
@@ -1809,45 +1763,18 @@ async fn test_watch_ignores_store_writes() {
         .spawn()
         .expect("Failed to start http-nu server");
 
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-
-    // Count `reloaded` lifecycle events off the jsonl log stream, and capture
-    // the bound address from the `started` event.
+    // Count `reloaded` lifecycle events off the jsonl log stream.
     let reloads = Arc::new(AtomicUsize::new(0));
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-    let mut addr_tx = Some(addr_tx);
     let reloads_reader = reloads.clone();
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDOUT] {line}");
-            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                if json.get("message").and_then(|m| m.as_str()) == Some("reloaded") {
-                    reloads_reader.fetch_add(1, Ordering::SeqCst);
-                }
-                if addr_tx.is_some() {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
+    let address = follow_with(&mut child, move |line| {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(line) {
+            if json.get("message").and_then(|m| m.as_str()) == Some("reloaded") {
+                reloads_reader.fetch_add(1, Ordering::SeqCst);
             }
         }
-    });
-
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDERR] {line}");
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Failed to get address")
-        .expect("Channel closed");
+    })
+    .address()
+    .await;
 
     // Sanity: initial handler is served.
     let output = tokio::process::Command::new("curl")
@@ -1949,29 +1876,7 @@ async fn test_stdin_one_shot() {
     stdin.write_all(br#"{|req| "one-shot"}"#).await.unwrap();
     drop(stdin); // Close stdin to signal EOF
 
-    let stdout = child.stdout.take().unwrap();
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-    let mut addr_tx = Some(addr_tx);
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            if addr_tx.is_some() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Server didn't start")
-        .expect("Channel closed");
+    let address = follow(&mut child).address().await;
 
     // Verify response
     let output = tokio::process::Command::new("curl")
@@ -1989,7 +1894,7 @@ async fn test_stdin_one_shot() {
 #[tokio::test]
 async fn test_watch_stdin_dynamic_reload() {
     // Spawn server process - it will wait for a valid script
-    let (child, mut stdin, addr_rx) = TestServerWithStdin::spawn("127.0.0.1:0", false);
+    let (child, mut stdin, startup) = TestServerWithStdin::spawn("127.0.0.1:0", false);
 
     // Helper to write a script to stdin
     async fn write_script(stdin: &mut ChildStdin, script: &str) {
@@ -2009,10 +1914,7 @@ async fn test_watch_stdin_dynamic_reload() {
     write_script(&mut stdin, r#"{|req| "1"}"#).await;
 
     // Wait for server to start
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Server didn't start")
-        .expect("Channel closed");
+    let address = startup.address().await;
 
     let mut server = TestServerWithStdin {
         child,
@@ -2418,7 +2320,7 @@ async fn test_sse_cancelled_on_hot_reload() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     // Spawn server with an SSE endpoint that streams indefinitely
-    let (mut child, mut stdin, addr_rx) = TestServerWithStdin::spawn("127.0.0.1:0", false);
+    let (mut child, mut stdin, startup) = TestServerWithStdin::spawn("127.0.0.1:0", false);
 
     // Send initial SSE script - stream many events slowly
     let sse_script = r#"{|req|
@@ -2432,10 +2334,7 @@ async fn test_sse_cancelled_on_hot_reload() {
     stdin.flush().await.unwrap();
 
     // Wait for server to start
-    let address = tokio::time::timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Server didn't start")
-        .expect("Channel closed");
+    let address = startup.address().await;
 
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
@@ -2515,7 +2414,7 @@ async fn test_sse_cancelled_on_hot_reload_with_brotli() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     // Spawn server with an SSE endpoint that streams indefinitely
-    let (mut child, mut stdin, addr_rx) = TestServerWithStdin::spawn("127.0.0.1:0", false);
+    let (mut child, mut stdin, startup) = TestServerWithStdin::spawn("127.0.0.1:0", false);
 
     // Send initial SSE script
     let sse_script = r#"{|req|
@@ -2528,10 +2427,7 @@ async fn test_sse_cancelled_on_hot_reload_with_brotli() {
     stdin.write_all(b"\0").await.unwrap();
     stdin.flush().await.unwrap();
 
-    let address = tokio::time::timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Server didn't start")
-        .expect("Channel closed");
+    let address = startup.address().await;
 
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
@@ -2626,39 +2522,7 @@ async fn test_watch_topic_reload_on_append() {
         .spawn()
         .expect("Failed to start http-nu server");
 
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-    let mut addr_tx = Some(addr_tx);
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDOUT] {line}");
-            if addr_tx.is_some() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDERR] {line}");
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Failed to get address")
-        .expect("Channel closed");
+    let address = follow(&mut child).address().await;
 
     // Verify placeholder response (503) when topic is empty
     let output = tokio::process::Command::new("curl")
@@ -2775,39 +2639,7 @@ async fn test_watch_topic_reload_picks_up_module_changes() {
         .spawn()
         .expect("Failed to start http-nu server");
 
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
-
-    let mut addr_tx = Some(addr_tx);
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDOUT] {line}");
-            if addr_tx.is_some() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            eprintln!("[HTTP-NU STDERR] {line}");
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Failed to get address")
-        .expect("Channel closed");
+    let address = follow(&mut child).address().await;
 
     let sock_path = store_path.join("sock");
 
@@ -3613,30 +3445,12 @@ async fn test_log_leaves_out_secrets() {
         .spawn()
         .expect("Failed to start http-nu server");
 
-    let stdout = child.stdout.take().unwrap();
-    let (addr_tx, addr_rx) = tokio::sync::oneshot::channel();
     let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    let mut addr_tx = Some(addr_tx);
-    tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            if addr_tx.is_some() {
-                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                    if let Some(addr_str) = json.get("address").and_then(|a| a.as_str()) {
-                        if let Some(tx) = addr_tx.take() {
-                            let _ = tx.send(addr_str.trim().to_string());
-                        }
-                    }
-                }
-            }
-            let _ = line_tx.send(line);
-        }
-    });
-
-    let address = timeout(START_WAIT, addr_rx)
-        .await
-        .expect("Failed to get address")
-        .expect("Channel closed");
+    let address = follow_with(&mut child, move |line| {
+        let _ = line_tx.send(line.to_string());
+    })
+    .address()
+    .await;
 
     let output = tokio::process::Command::new("curl")
         .arg("-s")

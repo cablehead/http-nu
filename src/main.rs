@@ -724,9 +724,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     plugin_engine.load_plugins(&args.plugins)?;
 
     // Create cross.stream store if --store is specified
+    // Opening the store happens before the cold-start timer below, so it is
+    // timed on its own: store_ms in the started line.
     #[cfg(feature = "cross-stream")]
-    let mut store = match args.store {
+    let (mut store, store_ms) = match args.store {
         Some(ref path) => {
+            let opening = std::time::Instant::now();
             match Store::init(
                 path.clone(),
                 args.services,
@@ -735,17 +738,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             )
             .await
             {
-                Ok(store) => Some(store),
+                Ok(store) => (Some(store), Some(opening.elapsed().as_millis() as u64)),
                 Err(e) => logging::exit_with_error(&format!(
                     "Failed to open store at {}: {e}",
                     path.display()
                 )),
             }
         }
-        None => None,
+        None => (None, None),
     };
     #[cfg(not(feature = "cross-stream"))]
-    let mut store: Option<Store> = None;
+    let (mut store, store_ms): (Option<Store>, Option<u64>) = (None, None);
 
     // Build $HTTP_NU options from CLI args
     let http_nu_options = HttpNuOptions {
@@ -837,6 +840,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         store: args.store.as_ref().map(|p| p.display().to_string()),
         #[cfg(not(feature = "cross-stream"))]
         store: None,
+        store_ms,
         #[cfg(feature = "cross-stream")]
         topic: args.topic.clone(),
         #[cfg(not(feature = "cross-stream"))]
