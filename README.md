@@ -705,6 +705,11 @@ Templates can also load from the store using `.mj --topic` and
 | `.cas`    | Content-addressable storage operations          |
 | `.id`     | Generate/unpack/pack SCRU128 IDs                |
 
+Set `XS_ADDR` to point these commands at another store: a store's folder, a
+port, a URL or an iroh ticket. xs's
+[Exposing Streams](https://www.cross.stream/docs/reference/exposing-streams/)
+page says how.
+
 **SSE with store:**
 
 ```nushell
