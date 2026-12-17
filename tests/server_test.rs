@@ -620,6 +620,39 @@ async fn test_server_reverse_proxy_strip_prefix() {
 }
 
 #[tokio::test]
+async fn test_server_reverse_proxy_drop_response_headers() {
+    // Start a backend server that sends two response headers.
+    let backend = TestServer::new(
+        "127.0.0.1:0",
+        r#"{|req| "framed" | metadata set { merge {'http.response': {headers: {"X-Frame-Options": "SAMEORIGIN", "x-kept": "yes"}}} } }"#,
+        false,
+    )
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    // Start a proxy server that drops one of them, named in another case.
+    let proxy_closure = format!(
+        r#"{{|req| .reverse-proxy "{}" {{ drop_response_headers: ["x-frame-options"] }} }}"#,
+        backend.address
+    );
+    let proxy = TestServer::new("127.0.0.1:0", &proxy_closure, false).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    let output = tokio::process::Command::new("curl")
+        .arg("-s")
+        .arg("-i")
+        .arg(format!("{}/", proxy.address))
+        .output()
+        .await
+        .expect("Failed to execute curl");
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout).to_lowercase();
+    assert!(!stdout.contains("x-frame-options"), "dropped header was sent: {stdout}");
+    assert!(stdout.contains("x-kept: yes"), "other header was lost: {stdout}");
+    assert!(stdout.contains("framed"), "body was lost: {stdout}");
+}
+
+#[tokio::test]
 async fn test_server_reverse_proxy_strip_prefix_ssrf() {
     // Start a backend server that returns the request path.
     let backend = TestServer::new("127.0.0.1:0", r#"{|req| $"Path: ($req.path)"}"#, false).await;

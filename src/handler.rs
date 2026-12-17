@@ -248,6 +248,7 @@ where
             strip_prefix,
             request_body,
             query,
+            drop_response_headers,
         }) => {
             let body = Full::new(Bytes::from(request_body.clone()));
             let mut proxy_req = hyper::Request::new(body);
@@ -368,7 +369,10 @@ where
 
             match result {
                 Ok(response) => {
-                    let (res_parts, body) = response.into_parts();
+                    let (mut res_parts, body) = response.into_parts();
+                    for name in drop_response_headers {
+                        res_parts.headers.remove(name.as_str());
+                    }
                     log_response(
                         request_id,
                         res_parts.status.as_u16(),

@@ -516,7 +516,7 @@ impl Command for ReverseProxyCommand {
             .optional(
                 "config",
                 SyntaxShape::Record(Default::default()),
-                "optional configuration (headers, preserve_host, strip_prefix, query)",
+                "optional configuration (headers, preserve_host, strip_prefix, query, drop_response_headers)",
             )
             .input_output_types(vec![(Type::Any, Type::Nothing)])
             .category(Category::Custom("http".into()))
@@ -575,6 +575,7 @@ impl Command for ReverseProxyCommand {
         let mut preserve_host = true;
         let mut strip_prefix: Option<String> = None;
         let mut query: Option<HashMap<String, String>> = None;
+        let mut drop_response_headers: Vec<String> = Vec::new();
 
         if let Ok(Some(config_value)) = config {
             if let Ok(record) = config_value.as_record() {
@@ -627,6 +628,18 @@ impl Command for ReverseProxyCommand {
                         query = Some(query_map);
                     }
                 }
+
+                // Extract drop_response_headers: names of the backend's
+                // response headers to leave out of the response
+                if let Some(drop_value) = record.get("drop_response_headers") {
+                    if let Ok(names) = drop_value.as_list() {
+                        drop_response_headers = names
+                            .iter()
+                            .filter_map(|v| v.as_str().ok())
+                            .map(|s| s.to_string())
+                            .collect();
+                    }
+                }
             }
         }
 
@@ -640,6 +653,7 @@ impl Command for ReverseProxyCommand {
                 strip_prefix,
                 request_body,
                 query,
+                drop_response_headers,
             },
         };
 

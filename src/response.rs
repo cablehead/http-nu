@@ -39,6 +39,7 @@ pub enum ResponseBodyType {
         strip_prefix: Option<String>,
         request_body: Vec<u8>,
         query: Option<HashMap<String, String>>,
+        drop_response_headers: Vec<String>,
     },
 }
 
