@@ -380,7 +380,13 @@ O=http-nu tests, CN=alice
 ```
 
 `tests/gen-mtls-certs.sh` makes an authority and certificates to try it with.
-The authorities file is read once, when http-nu starts.
+The authorities file is read once, when http-nu starts. `--tls-client-ca` takes
+one file: to accept clients of several authorities, put each authority's
+certificate in it, one after another:
+
+```nushell
+[ca-one.pem ca-two.pem] | each { open --raw } | str join | save ca.pem
+```
 
 ### Logging
 
