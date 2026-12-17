@@ -647,8 +647,14 @@ async fn test_server_reverse_proxy_drop_response_headers() {
         .expect("Failed to execute curl");
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout).to_lowercase();
-    assert!(!stdout.contains("x-frame-options"), "dropped header was sent: {stdout}");
-    assert!(stdout.contains("x-kept: yes"), "other header was lost: {stdout}");
+    assert!(
+        !stdout.contains("x-frame-options"),
+        "dropped header was sent: {stdout}"
+    );
+    assert!(
+        stdout.contains("x-kept: yes"),
+        "other header was lost: {stdout}"
+    );
     assert!(stdout.contains("framed"), "body was lost: {stdout}");
 }
 
