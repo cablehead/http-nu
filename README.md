@@ -796,6 +796,7 @@ The optional second parameter allows you to customize the proxy behavior:
   preserve_host?: bool           # Keep original Host header (default: true)
   strip_prefix?: string          # Remove path prefix before forwarding
   query?: {<key>: <value>}       # Replace query parameters (Nu record)
+  drop_response_headers?: list<string>  # Backend response headers to leave out
 }
 ```
 
@@ -844,6 +845,17 @@ $ http-nu :3001 -c '{|req| .reverse-proxy "http://backend:8080"}'
 ```bash
 $ http-nu :3001 -c '{|req| "custom body" | .reverse-proxy "http://backend:8080"}'
 # Whatever you pipe into .reverse-proxy becomes the request body
+```
+
+**Drop response headers:**
+
+```bash
+$ http-nu :3001 -c '{|req|
+  .reverse-proxy "http://localhost:8080" {
+    drop_response_headers: [x-frame-options content-security-policy]
+  }
+}'
+# The backend's X-Frame-Options and Content-Security-Policy don't reach the client
 ```
 
 **Modify query parameters:**
