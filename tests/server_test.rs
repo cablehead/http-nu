@@ -3251,8 +3251,9 @@ async fn assert_streams_released_on_disconnect(server: &TestServer, what: &str) 
     let pid = server.child.id().expect("server pid");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 
-    // warm up: one stream in and out, so the baseline includes whatever a
-    // request needs regardless of this bug
+    // warm up: as many streams in and out, so the baseline includes whatever
+    // a request needs regardless of this bug, such as the threads kept for
+    // the next ones
     let url = server.address.clone();
     // Each client hangs up after 1s. A live stream sends nothing, so curl
     // must end on its own timeout (exit 28): a stream that errored or ended
@@ -3279,7 +3280,7 @@ async fn assert_streams_released_on_disconnect(server: &TestServer, what: &str) 
             }
         }
     };
-    open(1).await;
+    open(10).await;
     tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     let before = thread_count(pid);
 
@@ -3354,6 +3355,43 @@ async fn test_request_killed_when_client_hangs_up_before_response() {
     assert!(
         !marker.exists(),
         "the closure ran to completion after its client hung up"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_external_killed_when_client_hangs_up() {
+    // The program a closure is waiting for ends with its request, and the
+    // next request, which can run on the same thread, is left alone.
+    let tmp = tempfile::tempdir().unwrap();
+    let marker = tmp.path().join("marker");
+    let closure = format!(
+        r#"{{|req| if $req.path == "/slow" {{ ^sh -c 'sleep 2; touch "$0"' '{}' }}; ^echo "done" }}"#,
+        marker.display()
+    );
+    let server = TestServer::new("127.0.0.1:0", &closure, false).await;
+    let curl = |path: &str, max: &str| {
+        tokio::process::Command::new("curl")
+            .args([
+                "-s",
+                "--max-time",
+                max,
+                &format!("{}{path}", server.address),
+            ])
+            .output()
+    };
+
+    let out = curl("/slow", "0.5").await.expect("curl");
+    assert_eq!(out.status.code(), Some(28), "curl should time out");
+    for _ in 0..5 {
+        let out = curl("/", "5").await.expect("curl");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "done\n");
+    }
+
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert!(
+        !marker.exists(),
+        "the program ran to completion after its client hung up"
     );
 }
 

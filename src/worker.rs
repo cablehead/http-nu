@@ -11,7 +11,7 @@ use nu_protocol::{
 };
 use std::io::Read;
 use std::sync::atomic::AtomicBool;
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use tokio::sync::{mpsc as tokio_mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -82,6 +82,46 @@ fn kill_on(
         }
     });
     done_tx
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Threads kept waiting for the next request. More run when more requests are
+/// busy at once; the extra ones end when they finish.
+const MAX_IDLE: usize = 64;
+
+/// The threads waiting for work, the last to finish at the end.
+static IDLE: Mutex<Vec<mpsc::Sender<Work>>> = Mutex::new(Vec::new());
+
+/// Run `work` on a waiting thread, or on a new one when none is waiting.
+///
+/// A thread is only in `IDLE` while it has nothing to do, and taking it out is
+/// what hands it over, so work never queues behind a slow or streaming request.
+fn run_on_thread(work: Work) {
+    let waiting = IDLE.lock().expect("idle threads mutex poisoned").pop();
+    let work = match waiting {
+        Some(thread) => match thread.send(work) {
+            Ok(()) => return,
+            Err(unsent) => unsent.0,
+        },
+        None => work,
+    };
+    std::thread::spawn(move || {
+        let (tx, rx) = mpsc::channel::<Work>();
+        let mut work = work;
+        loop {
+            work();
+            {
+                let mut idle = IDLE.lock().expect("idle threads mutex poisoned");
+                if idle.len() >= MAX_IDLE {
+                    return;
+                }
+                idle.push(tx.clone());
+            }
+            let Ok(next) = rx.recv() else { return };
+            work = next;
+        }
+    });
 }
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -319,13 +359,13 @@ pub fn spawn_eval_thread(
     };
 
     // Captured here, on the async caller's thread, so it's usable from
-    // `inner`'s plain std::thread (which has no tokio context of its own) to
+    // `inner`'s plain thread (which has no tokio context of its own) to
     // spawn the disconnect watcher below.
     let runtime = tokio::runtime::Handle::current();
 
     let conn_watch = conn_closed.map(|closed| watch_connection(&runtime, closed, job.clone()));
 
-    std::thread::spawn(move || -> Result<(), std::convert::Infallible> {
+    run_on_thread(Box::new(move || {
         // held for the whole run, see watch_connection
         let _conn_watch = conn_watch;
         let mut meta_tx_opt = Some(meta_tx);
@@ -356,6 +396,10 @@ pub fn spawn_eval_thread(
             )
         }));
 
+        // A panic skips the clearing in `inner`. The thread lives on, so a
+        // sender left here would keep `handle` waiting for a response.
+        RESPONSE_TX.with(|tx| tx.borrow_mut().take());
+
         let err_msg: Option<String> = match result {
             Ok(Ok(())) => None,
             Ok(Err(e)) => Some(e.to_string()),
@@ -385,9 +429,7 @@ pub fn spawn_eval_thread(
             let mut jobs = engine.state.jobs.lock().expect("jobs mutex poisoned");
             jobs.remove_job(job_id);
         }
-
-        Ok(())
-    });
+    }));
 
     (meta_rx, body_rx)
 }
