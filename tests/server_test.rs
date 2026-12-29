@@ -535,6 +535,90 @@ async fn test_server_static_files_fallback() {
 }
 
 #[tokio::test]
+async fn test_server_static_files_bytes() {
+    // One in memory, one that fits a chunk exactly, one a byte over, and one
+    // bigger than the channel holds.
+    let tmp = tempfile::tempdir().unwrap();
+    let sizes = [0, 12, 65536, 65537, 1_500_001];
+    let bytes = |n: usize| -> Vec<u8> { (0..n).map(|i| (i % 251) as u8).collect() };
+    for n in sizes {
+        std::fs::write(tmp.path().join(format!("{n}.bin")), bytes(n)).unwrap();
+        std::fs::write(tmp.path().join(format!("{n}.txt")), vec![b'a'; n]).unwrap();
+    }
+    let closure = format!(
+        "{{|req| .static '{}' $req.path }}",
+        tmp.path().to_str().unwrap()
+    );
+    let server = TestServer::new("127.0.0.1:0", &closure, false).await;
+    let get = |path: String, args: Vec<String>| {
+        let url = format!("{}{path}", server.address);
+        async move {
+            let out = tokio::process::Command::new("curl")
+                .args(["-s", "-m", "20", "-w", "%{stderr}%{http_code}"])
+                .args(args)
+                .arg(url)
+                .output()
+                .await
+                .unwrap();
+            (String::from_utf8(out.stderr).unwrap(), out.stdout)
+        }
+    };
+    let range = |r: &str| vec!["-H".to_string(), format!("range: bytes={r}")];
+
+    for n in sizes {
+        let whole = bytes(n);
+        assert_eq!(
+            get(format!("/{n}.bin"), vec![]).await,
+            ("200".into(), whole.clone()),
+            "{n} bytes"
+        );
+        let br = vec!["-H".into(), "accept-encoding: br".into()];
+        let (status, packed) = get(format!("/{n}.txt"), br).await;
+        let mut text = Vec::new();
+        brotli::BrotliDecompress(&mut &packed[..], &mut text).unwrap();
+        assert_eq!((status.as_str(), text), ("200", vec![b'a'; n]), "{n} bytes");
+        if n < 12 {
+            continue;
+        }
+        let end = n - 1;
+        assert_eq!(
+            get(format!("/{n}.bin"), range(&format!("3-{end}"))).await,
+            ("206".into(), whole[3..].to_vec()),
+            "a range of {n} bytes"
+        );
+        let (status, parts) = get(format!("/{n}.bin"), range("0-1,4-6,-2")).await;
+        assert_eq!(status, "206");
+        for part in [&whole[0..2], &whole[4..7], &whole[n - 2..]] {
+            let framed = [b"\r\n\r\n", part, b"\r\n--"].concat();
+            assert!(
+                parts.windows(framed.len()).any(|w| w == framed),
+                "{part:?} isn't in the ranges of {n} bytes"
+            );
+        }
+    }
+
+    // The tag is of the contents: a new time keeps it, new contents change it.
+    let tag = |path: &'static str| {
+        let head = get(path.into(), vec!["-I".into()]);
+        async move {
+            let head = String::from_utf8(head.await.1).unwrap().to_lowercase();
+            let line = head.lines().find(|l| l.starts_with("etag:")).unwrap();
+            line["etag: ".len()..].trim().to_string()
+        }
+    };
+    for (path, n) in [("/12.bin", 12), ("/65537.bin", 65537)] {
+        let file = tmp.path().join(&path[1..]);
+        let before = tag(path).await;
+        std::fs::write(&file, bytes(n)).unwrap();
+        assert_eq!(tag(path).await, before);
+        let same = vec!["-H".into(), format!("if-none-match: {before}")];
+        assert_eq!(get(path.into(), same).await, ("304".into(), vec![]));
+        std::fs::write(&file, vec![1; n]).unwrap();
+        assert_ne!(tag(path).await, before);
+    }
+}
+
+#[tokio::test]
 async fn test_server_reverse_proxy() {
     // Start a backend server that echoes the method, path, query, and a custom header.
     let backend = TestServer::new(

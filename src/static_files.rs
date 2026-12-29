@@ -3,11 +3,16 @@
 //! Both go through `respond`: an ETag from the xxh3 hash of the bytes, the
 //! conditional requests of RFC 9110 section 13, byte ranges (several as
 //! multipart/byteranges), brotli for text, and the `?v=` cache rule.
-//! A file is streamed from disk a chunk at a time.
+//!
+//! `.static` runs `find` on the thread that runs the script, which may wait
+//! on the disk. A file of one chunk or less is read there, once, to hash and
+//! to send. A bigger one is hashed there and streamed a chunk at a time.
 
-use std::io::{Read, SeekFrom};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
@@ -15,7 +20,6 @@ use http_body_util::{combinators::BoxBody, BodyExt, Empty, StreamBody};
 use hyper::body::Frame;
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, StatusCode};
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -30,8 +34,11 @@ const MAX_RANGES: usize = 16;
 const CHUNK: usize = 64 * 1024;
 
 /// Where a response's bytes come from.
+#[derive(Clone, Debug)]
 pub enum Source {
-    File(PathBuf),
+    File(Arc<File>),
+    /// A file of one chunk or less, already read.
+    Read(Bytes),
     /// Bytes built into the binary, with their brotli form.
     Embedded {
         plain: &'static [u8],
@@ -49,9 +56,55 @@ pub struct Asset {
     pub cache_control: &'static str,
 }
 
+/// What `.static` found for a request path.
+#[derive(Clone, Debug)]
+pub enum Found {
+    Nothing,
+    /// A directory asked for without its slash.
+    Directory,
+    File {
+        source: Source,
+        len: u64,
+        hash: String,
+        content_type: String,
+    },
+}
+
+/// Find the file for a request path under root, or else the fallback, and
+/// read it for its hash. This waits on the disk.
+pub fn find(root: &Path, path: &str, fallback: Option<&str>) -> std::io::Result<Found> {
+    if !path.is_empty() && !path.ends_with('/') && resolve(root, path).is_some_and(|p| p.is_dir()) {
+        return Ok(Found::Directory);
+    }
+    let Some(path) = locate(root, path).or_else(|| fallback.and_then(|f| locate(root, f))) else {
+        return Ok(Found::Nothing);
+    };
+    let mut file = File::open(&path)?;
+    let len = file.metadata()?.len();
+    let (source, len, hash) = if len <= CHUNK as u64 {
+        let mut bytes = Vec::with_capacity(len as usize);
+        (&mut file).take(len).read_to_end(&mut bytes)?;
+        let (len, hash) = (bytes.len() as u64, hash_bytes(&bytes));
+        (Source::Read(bytes.into()), len, hash)
+    } else {
+        let hash = hash_file(&mut file)?;
+        (Source::File(Arc::new(file)), len, hash)
+    };
+    let content_type = content_type(
+        mime_guess::from_path(&path)
+            .first_or_octet_stream()
+            .essence_str(),
+    );
+    Ok(Found::File {
+        source,
+        len,
+        hash,
+        content_type,
+    })
+}
+
 /// Hash a file with xxh3, a chunk at a time, and return 16 hex digits.
-fn hash_file(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
+fn hash_file(file: &mut File) -> std::io::Result<String> {
     let mut hasher = xxhash_rust::xxh3::Xxh3::new();
     let mut buf = vec![0; CHUNK];
     loop {
@@ -102,7 +155,8 @@ pub fn locate(root: &Path, path: &str) -> Option<PathBuf> {
 /// digits of the file's hash, or None when there is no file.
 pub fn version(root: &Path, path: &str) -> Option<String> {
     let file = locate(root, path)?;
-    hash_file(&file).ok().map(|h| h[..8].to_string())
+    let hash = hash_file(&mut File::open(file).ok()?).ok()?;
+    Some(hash[..8].to_string())
 }
 
 /// The Content-Type for a media type: text gets `; charset=utf-8`.
@@ -121,33 +175,33 @@ fn compressible(content_type: &str) -> bool {
             .any(|t| content_type.contains(t))
 }
 
-/// Answer a request for a path under root, as `.static` does.
-pub async fn serve_path(
+/// Answer a request for `path` with what `find` found for it.
+pub async fn serve(
     req: &hyper::http::request::Parts,
-    root: &Path,
     path: &str,
-    fallback: Option<&str>,
+    found: Found,
 ) -> Result<StaticResponse, BoxError> {
-    // A directory asked for without its slash: send the browser to the
-    // slash, relative to where it is, so a mounted prefix is kept.
-    if !path.is_empty() && !path.ends_with('/') && resolve(root, path).is_some_and(|p| p.is_dir()) {
-        let last = path.rsplit('/').next().unwrap_or_default();
-        let query = req.uri.query().map(|q| format!("?{q}")).unwrap_or_default();
-        let mut res = bare(StatusCode::PERMANENT_REDIRECT);
-        set(
-            res.headers_mut(),
-            header::LOCATION,
-            &format!("{last}/{query}"),
-        );
-        return Ok(res);
-    }
-    let Some(file) = locate(root, path).or_else(|| fallback.and_then(|f| locate(root, f))) else {
-        return Ok(bare(StatusCode::NOT_FOUND));
-    };
-    let len = tokio::fs::metadata(&file).await?.len();
-    let hash = {
-        let file = file.clone();
-        tokio::task::spawn_blocking(move || hash_file(&file)).await??
+    let (source, len, hash, content_type) = match found {
+        Found::Nothing => return Ok(bare(StatusCode::NOT_FOUND)),
+        // Send the browser to the slash, relative to where it is, so a
+        // mounted prefix is kept.
+        Found::Directory => {
+            let last = path.rsplit('/').next().unwrap_or_default();
+            let query = req.uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+            let mut res = bare(StatusCode::PERMANENT_REDIRECT);
+            set(
+                res.headers_mut(),
+                header::LOCATION,
+                &format!("{last}/{query}"),
+            );
+            return Ok(res);
+        }
+        Found::File {
+            source,
+            len,
+            hash,
+            content_type,
+        } => (source, len, hash, content_type),
     };
     let asked = req.uri.query().and_then(|q| {
         q.split('&')
@@ -159,13 +213,8 @@ pub async fn serve_path(
     } else {
         "no-cache"
     };
-    let content_type = content_type(
-        mime_guess::from_path(&file)
-            .first_or_octet_stream()
-            .essence_str(),
-    );
     let asset = Asset {
-        source: Source::File(file),
+        source,
         len,
         hash,
         content_type,
@@ -249,9 +298,10 @@ pub async fn respond(
                     set(&mut headers, header::CONTENT_LENGTH, &br.len().to_string());
                     pieces.push(Piece::Static(br));
                 }
-                (Source::File(_), true) => pieces.push(Piece::Range(0..=len.max(1) - 1)),
-                (_, false) => {
-                    set(&mut headers, header::CONTENT_LENGTH, &len.to_string());
+                _ => {
+                    if !brotli {
+                        set(&mut headers, header::CONTENT_LENGTH, &len.to_string());
+                    }
                     if len > 0 {
                         pieces.push(Piece::Range(0..=len - 1));
                     }
@@ -307,7 +357,7 @@ pub async fn respond(
     } else {
         // A file to compress goes through the brotli stream; embedded
         // bytes already have their brotli form.
-        let compress = brotli && matches!(asset.source, Source::File(_));
+        let compress = brotli && !matches!(asset.source, Source::Embedded { .. });
         let rx = send(asset.source, pieces);
         let body = if compress {
             compression::compress_stream(rx)
@@ -331,62 +381,89 @@ enum Piece {
     Range(RangeInclusive<u64>),
 }
 
-/// Send the pieces' bytes down a channel from a task of their own, a file
-/// a chunk at a time. A read error ends the body early, so the client
-/// sees it short of its length.
+/// Send the pieces' bytes down a channel: at once when they are in memory,
+/// else from a task of their own, a chunk of the file at a time. A read error
+/// ends the body early, so the client sees it short of its length.
 fn send(source: Source, pieces: Vec<Piece>) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel(8);
-    tokio::spawn(async move {
-        let mut file = match &source {
-            Source::File(path) => match tokio::fs::File::open(path).await {
-                Ok(file) => Some(file),
-                Err(_) => return,
-            },
-            Source::Embedded { .. } => None,
-        };
-        for piece in pieces {
-            let sent = match (piece, &source, file.as_mut()) {
-                (Piece::Text(text), _, _) => tx.send(text.into_bytes()).await.is_ok(),
-                (Piece::Static(bytes), _, _) => tx.send(bytes.to_vec()).await.is_ok(),
-                (Piece::Range(r), Source::Embedded { plain, .. }, _) => {
-                    let slice = &plain[*r.start() as usize..=*r.end() as usize];
-                    tx.send(slice.to_vec()).await.is_ok()
-                }
-                (Piece::Range(r), Source::File(_), Some(file)) => copy_range(file, r, &tx).await,
-                _ => false,
-            };
-            if !sent {
-                return;
+    let plain: &[u8] = match &source {
+        Source::File(file) => {
+            tokio::spawn(send_file(file.clone(), pieces, tx));
+            return rx;
+        }
+        Source::Read(bytes) => bytes,
+        Source::Embedded { plain, .. } => plain,
+    };
+    let mut out = Vec::new();
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) => out.extend_from_slice(text.as_bytes()),
+            Piece::Static(bytes) => out.extend_from_slice(bytes),
+            Piece::Range(r) => {
+                out.extend_from_slice(&plain[*r.start() as usize..=*r.end() as usize])
             }
         }
-    });
+    }
+    if !out.is_empty() {
+        let _ = tx.try_send(out);
+    }
     rx
 }
 
-/// Send a range of a file down the channel, a chunk at a time.
-async fn copy_range(
-    file: &mut tokio::fs::File,
-    range: RangeInclusive<u64>,
-    tx: &mpsc::Sender<Vec<u8>>,
-) -> bool {
-    if file.seek(SeekFrom::Start(*range.start())).await.is_err() {
-        return false;
-    }
-    let mut left = range.end() - range.start() + 1;
-    let mut buf = vec![0; CHUNK];
-    while left > 0 {
-        let want = left.min(CHUNK as u64) as usize;
-        match file.read(&mut buf[..want]).await {
-            Ok(0) | Err(_) => return false,
-            Ok(n) => {
-                if tx.send(buf[..n].to_vec()).await.is_err() {
-                    return false;
+async fn send_file(file: Arc<File>, pieces: Vec<Piece>, tx: mpsc::Sender<Vec<u8>>) {
+    for piece in pieces {
+        let range = match piece {
+            Piece::Text(text) => {
+                if tx.send(text.into_bytes()).await.is_err() {
+                    return;
                 }
-                left -= n as u64;
+                continue;
+            }
+            Piece::Static(_) => continue,
+            Piece::Range(range) => range,
+        };
+        let (mut at, end) = (*range.start(), range.end() + 1);
+        while at < end {
+            // Wait for room here, not on a blocking thread, so a slow client
+            // holds none.
+            let Ok(room) = tx.clone().reserve_owned().await else {
+                return;
+            };
+            let file = file.clone();
+            match tokio::task::spawn_blocking(move || fill(&file, at, end, room)).await {
+                Ok(Ok(next)) => at = next,
+                _ => return,
             }
         }
     }
-    true
+}
+
+/// Read the file from `at` toward `end` until the channel is full, and return
+/// where it stopped.
+fn fill(
+    mut file: &File,
+    mut at: u64,
+    end: u64,
+    mut room: mpsc::OwnedPermit<Vec<u8>>,
+) -> std::io::Result<u64> {
+    file.seek(SeekFrom::Start(at))?;
+    loop {
+        let mut chunk = vec![0; (end - at).min(CHUNK as u64) as usize];
+        let n = file.read(&mut chunk)?;
+        if n == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        chunk.truncate(n);
+        at += n as u64;
+        let tx = room.send(chunk);
+        if at == end {
+            return Ok(at);
+        }
+        match tx.try_reserve_owned() {
+            Ok(more) => room = more,
+            Err(_) => return Ok(at),
+        }
+    }
 }
 
 enum Ranges {

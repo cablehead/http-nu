@@ -1,6 +1,5 @@
 use nu_protocol::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(untagged)]
@@ -28,9 +27,8 @@ pub struct Response {
 pub enum ResponseBodyType {
     Normal,
     Static {
-        root: PathBuf,
         path: String,
-        fallback: Option<String>,
+        found: crate::static_files::Found,
     },
     ReverseProxy {
         target_url: String,
