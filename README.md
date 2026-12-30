@@ -74,6 +74,7 @@
     - [Datastar SDK](#datastar-sdk)
     - [Responses](#responses)
     - [Cookies](#cookies)
+    - [Documentation sites](#documentation-sites)
 - [Eval Subcommand](#eval-subcommand)
   - [Unit Testing Endpoints](#unit-testing-endpoints)
 - [Editor Support](#editor-support)
@@ -1452,6 +1453,74 @@ cookie delete [
   --path: string              # Must match original (default: "/")
   --domain: string            # Must match original
 ]: any -> any
+```
+
+#### Documentation sites
+
+Serve a documentation site from a table of pages: a sidebar, an index, and links
+to the previous and next page. With `--datastar`, each page has a search box
+that lists what it finds as you type.
+
+```nushell
+use http-nu/router *
+use http-nu/docs *
+
+let pages = [
+  {section: "Start" path: "install" title: "Install" body: "Run `brew install tool`."}
+  {section: "Guides" path: "guides/tls" title: "TLS" body: {|| open --raw tls.md }}
+]
+
+{|req|
+  dispatch $req [
+    (mount "/docs" {|req| docs serve $req {name: "Tool" pages: $pages}})
+  ]
+}
+```
+
+A page's `body` is Markdown, HTML as `{__html: ...}`, or a closure that returns
+either, which runs each time the page is drawn. `description` is optional and
+shows on the page's card. The table can come from anywhere: a folder, a store,
+or one long document.
+
+`docs split` cuts a document into that table, one page for each `##`. A link to
+a heading (`#tls`) goes to the page the heading is now on:
+
+```nushell
+let pages = open --raw README.md | docs split --files https://github.com/me/tool/blob/main
+```
+
+`css` in the site's record is added after the built-in stylesheet. For a look of
+its own, a site gives a `layout`: a closure that draws the whole page.
+
+```nushell
+docs serve $req {
+  name: "Tool"
+  pages: $pages
+  layout: {|p|
+    HTML (HEAD (TITLE $p.title)) (BODY $p.search (NAV $p.nav) (MAIN (H1 $p.title) $p.body))
+  }
+}
+```
+
+**Commands:**
+
+```nushell
+docs serve [
+  req: record
+  site: record                # {name, pages, links?, css?, layout?}
+]: any -> any
+# links:  table<label, href>, for the bar at the top
+# layout: {|p| ...}, where p is {title, path, description, body, headings, nav,
+#         prev, next, search}; path is "" on the index and null when not
+#         found; search is the search box, null without --datastar
+
+docs split [
+  --level: int                # Default: 2, a page for each ##
+  --base: string              # Goes before links to other pages
+  --files: string             # Goes before links to files
+]: string -> table<path, title, description, body>
+
+docs render []: record -> record<body, headings>  # one page's HTML and headings
 ```
 
 ## Eval Subcommand
