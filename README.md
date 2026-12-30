@@ -1457,9 +1457,8 @@ cookie delete [
 
 #### Documentation sites
 
-Serve a documentation site from a table of pages: a sidebar, an index, and links
-to the previous and next page. With `--datastar`, each page has a search box
-that lists what it finds as you type.
+`docs serve` serves Markdown as a documentation site. Give it the site's name
+and a list of pages:
 
 ```nushell
 use http-nu/router *
@@ -1477,22 +1476,33 @@ let pages = [
 }
 ```
 
-A page's `body` is Markdown, HTML as `{__html: ...}`, or a closure that returns
-either, which runs each time the page is drawn. `description` is optional and
-shows on the page's card.
+This serves the list of pages at `/docs`, and the pages at `/docs/install` and
+`/docs/guides/tls`. Each page has a sidebar, and links to the pages before and
+after it. Run http-nu with `--datastar` to add a search box.
 
-`docs split` makes the `pages` table from one Markdown document. Each
-second-level heading starts a new page, so `## TLS Support` becomes a page
-titled "TLS Support". Links between the document's sections, such as
-`[TLS Support](#tls-support)`, are changed to go to the new pages:
+A page can have these fields:
+
+- `path`: its address, after `/docs/`.
+- `title`: its name.
+- `body`: Markdown, or HTML as `{__html: ...}`. It can also be a closure that
+  returns either one. The closure runs on every request.
+- `section`: the sidebar heading to list it under. Optional.
+- `description`: a line shown under its title in the list of pages. Optional.
+
+`docs split` makes the pages from one Markdown document:
 
 ```nushell
 let pages = open --raw README.md | docs split --files https://github.com/me/tool/blob/main
 ```
 
-`css` in the site's record is added after the built-in stylesheet. `layout`
-replaces the built-in HTML. It is a closure that gets the page and returns the
-whole document:
+Each second-level heading starts a new page, so `## TLS Support` becomes a page
+titled "TLS Support". Links between sections, such as
+`[TLS Support](#tls-support)`, are changed to go to the new pages. Links to
+files, such as `[License](LICENSE)`, go to the address in `--files`.
+
+To change the CSS, add `css` to the site's record. It goes after the built-in
+stylesheet. To replace the built-in HTML, add `layout`, a closure that gets the
+page and returns the whole document:
 
 ```nushell
 docs serve $req {
@@ -1511,15 +1521,15 @@ docs serve [
   req: record
   site: record                # {name, pages, links?, css?, layout?}
 ]: any -> any
-# links:  table<label, href>, for the bar at the top
+# links:  table<label, href>, shown in the bar at the top
 # layout: {|p| ...}, where p is {title, path, description, body, headings, nav,
-#         prev, next, search}; path is "" on the index and null when not
-#         found; search is the search box, null without --datastar
+#         prev, next, search}. path is "" for the list of pages, and null when
+#         there is no such page. search is null without --datastar.
 
 docs split [
-  --level: int                # Default: 2, a page for each ##
-  --base: string              # Goes before links to other pages
-  --files: string             # Goes before links to files
+  --level: int                # The heading level that starts a page. Default: 2
+  --base: string              # Added before links to other pages
+  --files: string             # Added before links to files
 ]: string -> table<path, title, description, body>
 
 docs render []: record -> record<body, headings>  # one page's HTML and headings

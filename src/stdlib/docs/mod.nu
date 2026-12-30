@@ -1,14 +1,15 @@
-# Documentation sites from a table of pages
+# Serve Markdown as a documentation site
 #
-# A page is a record. Only `path` and `title` are required next to `body`:
+# A page is a record with these fields:
 #
-# - path: where the page is, under the docs, such as "install" or "guides/tls"
-# - title: its name in the sidebar and at its top
-# - body: Markdown text, HTML as {__html: ...}, or a closure that returns either
-# - description: a line about it, for its card, search engines and link previews
-# - section: the heading to list it under in the sidebar
+# - path: its address on the site, such as "install" or "guides/tls"
+# - title: its name
+# - body: Markdown, HTML as {__html: ...}, or a closure that returns either one
+# - section: the sidebar heading to list it under (optional)
+# - description: a line shown under its title in the list of pages, and given to
+#   search engines (optional)
 #
-# `docs split` makes the table from one Markdown document, such as a README.
+# `docs split` makes the pages from one Markdown document, such as a README.
 #
 # # Example
 #
@@ -163,25 +164,23 @@ def relink [end: int old: string new: string]: string -> string {
   $"($chars | take $at | str join)($new)($chars | skip $past | str join)"
 }
 
-# Cut a Markdown document into pages, one for each heading at --level
+# Split a Markdown document into pages, one for each heading at --level
 #
-# What comes before the first such heading is left out. Headings inside a page
-# move up, so they start at level 2, under the page's title. The description
-# is the headings one level down.
+# Text before the first of those headings is left out. Headings inside a page
+# are moved up, so that they start at level 2. A page's description lists them.
 #
-# A link to one of the document's own headings (`#tls`) goes to the page that
-# heading is now on. The links are found by where they are in the Markdown, so
-# a link shown as code stays as it is.
-@example "one page for each ##" {
+# Links between sections, such as `[TLS](#tls)`, are changed to go to the page
+# the section is on. Links inside code are left alone.
+@example "a page for each second-level heading" {
   "# Tool\n\n## Install\n\nThen see [Use](#use).\n\n## Use\n\nRun it.\n" | docs split
 } --result [
   {path: "install" title: "Install" description: "" body: "\nThen see [Use](use).\n"}
   {path: "use" title: "Use" description: "" body: "\nRun it."}
 ]
 export def "docs split" [
-  --level: int = 2 # 2 makes a page of each ##
-  --base: string = "" # Put before links to other pages, for pages shown outside `docs serve`
-  --files: string = "" # Where links to files go, such as https://github.com/me/repo/blob/main
+  --level: int = 2 # The heading level that starts a page
+  --base: string = "" # Added before links to other pages, for pages shown outside `docs serve`
+  --files: string = "" # Added before links to files, such as https://github.com/me/repo/blob/main
 ]: string -> table<path: string, title: string, description: string, body: string> {
   let text = $in
   let nodes = $text | from md --verbose
@@ -234,9 +233,9 @@ export def "docs split" [
 
 # Turn a page's body into HTML, and list its headings
 #
-# Each heading gets an id, as on GitHub, and links to itself. A heading that
-# has an id keeps it. In the list, `title` is a heading's words, and `html` is
-# its HTML without links, so a list of headings can keep its code and italics.
+# Each heading links to itself. Its id is the one GitHub would give it, unless
+# it has one already. In the list, `title` is a heading's text, and `html` is
+# its HTML without links.
 @example "a heading's id" {
   {body: "## Set up"} | docs render | get headings
 } --result [{level: 2 id: "set-up" title: "Set up" html: "Set up"}]
@@ -381,25 +380,25 @@ def layout [req: record site: record page: record]: nothing -> record {
           (do $link $page.next "Next" "next")))))
 }
 
-# Answer a request with a page of a documentation site
+# Serve a documentation site
 #
-# Put it under a `mount`, or let it be the whole site. It answers "/" with an
-# index of the pages, and "/<path>" with a page. An unknown path gets a 404.
+# "/" is a list of the pages, and "/<path>" is a page. Any other path is a 404.
+# Use `mount` to serve the site under a prefix.
 #
-# Under `http-nu --datastar`, each page has a search box that lists what it
-# finds as you type: every part of a page, code included, that has all the
-# words. The rest works without JavaScript.
+# With `http-nu --datastar`, each page has a search box. It lists the sections
+# that have all the words typed, in their title, text or code. Without it, the
+# site has no search, and works without JavaScript.
 #
-# The site is a record:
+# The site is a record with these fields:
 #
 # - name: the site's name
-# - pages: the table of pages, as the module's start describes
-# - links: more links for the bar at the top, a table of label and href
-# - css: added after the built-in stylesheet
-# - layout: a closure that draws the whole page in place of the built-in one,
-#   given a record of title, path ("" for the index, null when there is no such
-#   page), description, body, headings, nav, prev, next and search (the search
-#   box, null without --datastar)
+# - pages: the pages, as described at the top of this module
+# - links: a table of label and href, shown in the bar at the top (optional)
+# - css: CSS to add after the built-in stylesheet (optional)
+# - layout: a closure that replaces the built-in HTML (optional). It gets a
+#   record of title, path, description, body, headings, nav, prev, next and
+#   search. path is "" for the list of pages, and null when there is no such
+#   page. search is the search box, and null without --datastar.
 export def "docs serve" [
   req: record # The request
   site: record # name, pages, and optionally links, css and layout
