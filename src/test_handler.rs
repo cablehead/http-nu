@@ -1499,3 +1499,93 @@ async fn test_response_redirect_replaces_location() {
     assert_eq!(resp.status(), 302);
     assert_eq!(header_values(&resp, "location"), vec!["/new"]);
 }
+
+/// Panics, as a bug in a command would.
+#[derive(Clone)]
+struct PanicCommand;
+
+impl nu_protocol::engine::Command for PanicCommand {
+    fn name(&self) -> &str {
+        "test panic"
+    }
+
+    fn signature(&self) -> nu_protocol::Signature {
+        nu_protocol::Signature::build("test panic")
+    }
+
+    fn description(&self) -> &str {
+        "Panics."
+    }
+
+    fn run(
+        &self,
+        _engine_state: &nu_protocol::engine::EngineState,
+        _stack: &mut nu_protocol::engine::Stack,
+        _call: &nu_protocol::engine::Call,
+        _input: nu_protocol::PipelineData,
+    ) -> Result<nu_protocol::PipelineData, nu_protocol::ShellError> {
+        panic!("a command's own bug")
+    }
+}
+
+/// The threads that run closures are kept for later requests, so what a panic
+/// leaves on one must not hold up its own response, or the next request.
+#[tokio::test]
+async fn test_requests_answered_after_a_panic() {
+    let mut engine = crate::Engine::new().unwrap();
+    engine.add_commands(vec![Box::new(PanicCommand)]).unwrap();
+    engine
+        .parse_closure(
+            r#"{|req| if $req.path == "/panic" { test panic } else { "fine" } }"#,
+            None,
+        )
+        .unwrap();
+    let engine = Arc::new(ArcSwap::from_pointee(engine));
+
+    for (path, status) in [("/panic", 500), ("/", 200), ("/panic", 500), ("/", 200)] {
+        let req = Request::builder()
+            .uri(path)
+            .body(Empty::<Bytes>::new())
+            .unwrap();
+        let resp = tokio::time::timeout(
+            Duration::from_secs(5),
+            handle(engine.clone(), None, default_config(), req),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("{path} was never answered"))
+        .unwrap();
+        assert_eq!(resp.status(), status, "{path}");
+    }
+}
+
+/// More slow requests than the threads that are kept, and a quick one that
+/// must not wait for any of them.
+#[tokio::test]
+async fn test_slow_requests_do_not_hold_up_others() {
+    let engine = Arc::new(ArcSwap::from_pointee(test_engine(
+        r#"{|req| if $req.path == "/slow" { sleep 2sec }; $req.path }"#,
+    )));
+    let get = |path: &str| {
+        let req = Request::builder()
+            .uri(path)
+            .body(Empty::<Bytes>::new())
+            .unwrap();
+        handle(engine.clone(), None, default_config(), req)
+    };
+
+    // two rounds: on new threads, then on the ones the first round left
+    for _ in 0..2 {
+        let start = std::time::Instant::now();
+        let slow: Vec<_> = (0..100).map(|_| tokio::spawn(get("/slow"))).collect();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(get("/").await.unwrap().status(), 200);
+        assert!(
+            start.elapsed() < Duration::from_millis(1500),
+            "a quick request waited {:?} behind slow ones",
+            start.elapsed()
+        );
+        for resp in slow {
+            assert_eq!(resp.await.unwrap().unwrap().status(), 200);
+        }
+    }
+}
