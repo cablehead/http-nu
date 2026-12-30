@@ -8,8 +8,7 @@
 # - description: a line about it, for its card, search engines and link previews
 # - section: the heading to list it under in the sidebar
 #
-# The table can come from anywhere: a folder of files, a store, or one README
-# cut up by `docs split`.
+# `docs split` makes the table from one Markdown document, such as a README.
 #
 # # Example
 #
