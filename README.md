@@ -37,52 +37,55 @@
 - [Install](#install)
   - [eget](#eget)
   - [mise](#mise)
-  - [Homebrew](#homebrew-macos)
+  - [Homebrew (macOS)](#homebrew-macos)
   - [cargo](#cargo)
   - [Nix](#nix)
-- [Reference](#reference)
   - [GET: Hello world](#get-hello-world)
   - [UNIX domain sockets](#unix-domain-sockets)
-  - [Watch Mode](#watch-mode)
-  - [Reading from stdin](#reading-from-stdin)
+- [Requests & responses](#requests--responses)
   - [POST: echo](#post-echo)
+  - [Reading from stdin](#reading-from-stdin)
   - [Request metadata](#request-metadata)
   - [Response metadata](#response-metadata)
   - [Content-Type Inference](#content-type-inference)
-  - [TLS & HTTP/2 Support](#tls-support)
-  - [Logging](#logging)
-  - [Trusted Proxies](#trusted-proxies)
-  - [Serving Static Files](#serving-static-files)
+- [Streaming & events](#streaming--events)
   - [Streaming responses](#streaming-responses)
   - [server-sent events](#server-sent-events)
+  - [Streaming Input](#streaming-input)
+- [Serving & operations](#serving--operations)
+  - [Watch Mode](#watch-mode)
+  - [Serving Static Files](#serving-static-files)
+  - [Logging](#logging)
+  - [Trusted Proxies](#trusted-proxies)
+  - [TLS Support](#tls-support)
+- [State & storage](#state--storage)
   - [In-memory SQLite](#in-memory-sqlite)
   - [Local Bus](#local-bus)
   - [Embedded cross.stream (full featured Persistent Event Stream)](#embedded-crossstream-full-featured-persistent-event-stream)
-  - [Reverse Proxy](#reverse-proxy)
+- [Reverse Proxy](#reverse-proxy)
+  - [Basic Usage](#basic-usage)
+  - [Configuration Options](#configuration-options)
+  - [Examples](#examples)
+- [Templates & output](#templates--output)
   - [Templates](#templates)
-    - [`.mj` - Render templates](#mj---render-templates)
-    - [`.mj compile` / `.mj render` - Precompiled templates](#mj-compile--mj-render---precompiled-templates)
   - [Syntax Highlighting](#syntax-highlighting)
   - [Markdown](#markdown)
-  - [Evaluating User-Submitted Scripts](#evaluating-user-submitted-scripts)
-  - [Streaming Input](#streaming-input)
+- [Embedded Modules](#embedded-modules)
+  - [Routing](#routing)
+  - [HTML DSL](#html-dsl)
+  - [Datastar SDK](#datastar-sdk)
+  - [Responses](#responses)
+  - [Cookies](#cookies)
+  - [Documentation sites](#documentation-sites)
+- [Extending & eval](#extending--eval)
+  - [Eval Subcommand](#eval-subcommand)
+  - [Editor Support](#editor-support)
   - [Plugins](#plugins)
   - [Module Paths](#module-paths)
-  - [Embedded Modules](#embedded-modules)
-    - [Routing](#routing)
-    - [HTML DSL](#html-dsl)
-    - [Datastar SDK](#datastar-sdk)
-    - [Responses](#responses)
-    - [Cookies](#cookies)
-    - [Documentation sites](#documentation-sites)
-- [Eval Subcommand](#eval-subcommand)
-  - [Unit Testing Endpoints](#unit-testing-endpoints)
-- [Editor Support](#editor-support)
-- [Building and Releases](#building-and-releases)
-  - [Available Build Targets](#available-build-targets)
-  - [Examples](#examples)
-  - [GitHub Releases](#github-releases)
-- [History](#history)
+  - [Runtime Constants](#runtime-constants)
+  - [Evaluating User-Submitted Scripts](#evaluating-user-submitted-scripts)
+  - [Building and Releases](#building-and-releases)
+  - [History](#history)
 
 <!-- END mktoc -->
 
@@ -134,8 +137,6 @@ http-nu is available in [nixpkgs](https://github.com/NixOS/nixpkgs). For
 packaging and maintenance documentation, see
 [NIXOS_PACKAGING_GUIDE.md](NIXOS_PACKAGING_GUIDE.md).
 
-## Reference
-
 ### GET: Hello world
 
 ```bash
@@ -158,6 +159,16 @@ $ http-nu --datastar :3001 examples/serve.nu
 $ http-nu --datastar --store ./store :3001 examples/serve.nu  # enables store-dependent examples
 ```
 
+You can also run a command or pipeline without starting a server, handy for
+trying the examples throughout these docs:
+
+```bash
+$ http-nu eval -c '1 + 2'
+3
+```
+
+See [Eval Subcommand](#eval-subcommand) for details.
+
 ### UNIX domain sockets
 
 ```bash
@@ -166,22 +177,17 @@ $ curl -s --unix-socket ./sock localhost
 Hello world
 ```
 
-### Watch Mode
+## Requests & responses
 
-Use `-w` / `--watch` to automatically reload when files change:
+Read the request, shape the response, and infer content types.
+
+### POST: echo
 
 ```bash
-$ http-nu :3001 -w ./serve.nu
+$ http-nu :3001 -c '{|req| $in}'
+$ curl -s -d Hai localhost:3001
+Hai
 ```
-
-This watches the script's directory for any changes (including included files)
-and hot-reloads the handler. Active [SSE connections](#server-sent-events) are
-aborted on reload to trigger client reconnection.
-
-> [!WARNING]
-> The watch is recursive: keep only files that should trigger a reload in the
-> script's directory (`serve.nu`, `templates/`, `static/`, ...). Anything else
-> that churns there reloads the handler too.
 
 ### Reading from stdin
 
@@ -198,14 +204,6 @@ $ (printf '{|req| "v1"}\0'; sleep 5; printf '{|req| "v2"}') | http-nu :3001 - -w
 ```
 
 Each `\0`-terminated script replaces the handler.
-
-### POST: echo
-
-```bash
-$ http-nu :3001 -c '{|req| $in}'
-$ curl -s -d Hai localhost:3001
-Hai
-```
 
 ### Request metadata
 
@@ -328,187 +326,9 @@ To consume a JSONL endpoint from Nushell:
 http get http://localhost:3001 | from json --objects | each {|row| ... }
 ```
 
-### TLS Support
+## Streaming & events
 
-Enable TLS by providing a PEM file containing both certificate and private key:
-
-```bash
-$ http-nu :3001 --tls combined.pem -c '{|req| "Secure Hello"}'
-$ curl -k https://localhost:3001
-Secure Hello
-```
-
-Generate a self-signed certificate for testing:
-
-```bash
-$ openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem -days 365 -nodes
-$ cat cert.pem key.pem > combined.pem
-```
-
-HTTP/2 is automatically enabled for TLS connections:
-
-```bash
-$ curl -k --http2 -si https://localhost:3001 | head -1
-HTTP/2 200
-```
-
-#### Client certificates (mutual TLS)
-
-`--tls-client-ca` takes a PEM file of certificate authorities. Each client must
-then show a certificate one of them signed. Without one, or with one from
-another authority, the TLS handshake fails and the closure never runs. The
-client's certificate reaches the closure as `$req.client_cert`:
-
-```bash
-$ http-nu :3001 --tls combined.pem --tls-client-ca ca.pem -c '{|req| $req.client_cert.subject}'
-$ curl -k --cert alice.pem https://localhost:3001
-O=http-nu tests, CN=alice
-```
-
-`$req.client_cert` holds the certificate's `subject`, `issuer`, `serial`,
-`not_after` (a date) and `sha256` (its fingerprint, in hex).
-
-With `--tls-client-optional`, a client without a certificate connects too, and
-its requests have no `$req.client_cert`. A certificate it does show must still
-come from one of the authorities:
-
-```bash
-$ http-nu :3001 --tls combined.pem --tls-client-ca ca.pem --tls-client-optional -c '{|req| $req.client_cert?.subject? | default "anonymous"}'
-$ curl -k https://localhost:3001
-anonymous
-$ curl -k --cert alice.pem https://localhost:3001
-O=http-nu tests, CN=alice
-```
-
-`tests/gen-mtls-certs.sh` makes an authority and certificates to try it with.
-The authorities file is read once, when http-nu starts. `--tls-client-ca` takes
-one file: to accept clients of several authorities, put each authority's
-certificate in it, one after another:
-
-```nushell
-[ca-one.pem ca-two.pem] | each { open --raw } | str join | save ca.pem
-```
-
-### Logging
-
-Control log output with `--log-format`:
-
-- `human` (default): Live-updating terminal output with startup banner,
-  per-request progress lines showing timestamp, IP, method, path, status,
-  timing, and bytes
-- `jsonl`: Structured JSON lines with `scru128` stamps for log aggregation
-
-Each request emits 3 phases: **request** (received), **response** (headers
-sent), **complete** (body finished).
-
-**Human format**
-
-<img width="1835" alt="human format logging output" src="https://github.com/user-attachments/assets/af4f3022-f362-4c93-82c0-5d18ffb3d9ac" />
-
-**JSONL format**
-
-Events share a `request_id` for correlation:
-
-```bash
-$ http-nu --log-format jsonl :3001 '{|req| "hello"}'
-{"stamp":"...","message":"started","address":"http://127.0.0.1:3001","startup_ms":42}
-{"stamp":"...","message":"request","request_id":"...","method":"GET","path":"/","request":{...}}
-{"stamp":"...","message":"response","request_id":"...","status":200,"headers":{...},"latency_ms":1}
-{"stamp":"...","message":"complete","request_id":"...","bytes":5,"duration_ms":2}
-```
-
-Lifecycle events: `started`, `reloaded`, `stopping`, `stopped`, `stop_timed_out`
-
-With `--store`, `started` also carries `store_ms`: how long opening the store
-took, which `startup_ms` doesn't count.
-
-Only these headers are logged, for both requests and responses: `host`,
-`user-agent`, `accept`, `content-type`, `content-length`, `content-encoding`,
-`cache-control`. Query values are logged empty: `/p?token=abc&page=2` is logged
-as `/p?token=&page=`. `--log-headers` sets a different list:
-
-```bash
-$ http-nu --log-format jsonl --log-headers host,user-agent,x-request-id :3001 ./serve.nu
-```
-
-The `print` command outputs to the logging system (appears as `message: "print"`
-in JSONL).
-
-Errors are log events too (`message: "error"`): a script that fails to load or
-to handle a request, connection and store failures, and panics. With
-`--log-format jsonl` they are JSON lines on stdout like everything else, so
-stderr is left for bad command-line flags. An error the server can't run past is
-written out before it exits.
-
-### Trusted Proxies
-
-When behind a reverse proxy, use `--trust-proxy` to extract client IP from
-`X-Forwarded-For`. Accepts CIDR notation, repeatable:
-
-```bash
-$ http-nu --trust-proxy 10.0.0.0/8 --trust-proxy 192.168.0.0/16 :3001 '{|req| $req.trusted_ip}'
-```
-
-The `trusted_ip` field is resolved by parsing `X-Forwarded-For` right-to-left,
-stopping at the first IP not in a trusted range. Falls back to `remote_ip` when:
-
-- No `--trust-proxy` flags provided
-- Remote IP is not in trusted ranges
-- No `X-Forwarded-For` header present
-
-### Serving Static Files
-
-#### `.static <root> <path> [--fallback <file>]`
-
-You can serve the files in a directory with `.static`, giving it the directory
-and the request path:
-
-```bash
-$ http-nu :3001 -c '{|req| .static ./site $req.path}'
-$ curl -s localhost:3001/docs/
-<h1>docs</h1>
-$ curl -sI localhost:3001/docs
-HTTP/1.1 308 Permanent Redirect
-location: docs/
-```
-
-`.static` is the response, so anything the closure returns after it is ignored.
-
-For a single page app, `--fallback` serves a file for any path that has nothing
-behind it, so the app's own router can take over:
-
-```bash
-$ http-nu :3001 -c '{|req| .static ./site $req.path --fallback index.html}'
-$ curl -s localhost:3001/settings
-<h1>home</h1>
-```
-
-`.static` sends an ETag, so a browser that already has the file gets a
-`304 Not Modified` back. It also compresses text with brotli when the browser
-asks for it, and answers range requests, which Safari needs to play video.
-
-#### `.static-href <root> <path>`
-
-`.static-href` gives you a file's path with a version on the end, taken from a
-hash of the file:
-
-```bash
-$ http-nu :3001 -c '{|req|
-  if $req.path == "/" {
-    $"<link rel=stylesheet href=(.static-href ./site /style.css)>"
-  } else {
-    .static ./site $req.path
-  }
-}'
-$ curl -s localhost:3001/
-<link rel=stylesheet href=/style.css?v=f279778f>
-$ curl -sI 'localhost:3001/style.css?v=f279778f' | grep cache-control
-cache-control: public, max-age=31536000, immutable
-```
-
-When the version matches, `.static` tells the browser to keep the file for a
-year. Change the file and its version changes too, so the next page load fetches
-the new one.
+Stream chunks as they are produced, and push server-sent events.
 
 ### Streaming responses
 
@@ -600,6 +420,227 @@ data: {"date":"2025-01-31 04:01:27.387723 -05:00"}
 data: {"date":"2025-01-31 04:01:28.390407 -05:00"}
 ...
 ```
+
+### Streaming Input
+
+In Nushell, input only streams when received implicitly. Referencing `$in`
+collects the entire input into memory.
+
+```nushell
+# Streams: command receives input implicitly
+{|req| from json }
+
+# Buffers: $in collects before piping
+{|req| $in | from json }
+```
+
+## Serving & operations
+
+Serve files, watch for changes, log requests, trust proxies, and enable TLS.
+
+### Watch Mode
+
+Use `-w` / `--watch` to automatically reload when files change:
+
+```bash
+$ http-nu :3001 -w ./serve.nu
+```
+
+This watches the script's directory for any changes (including included files)
+and hot-reloads the handler. Active [SSE connections](#server-sent-events) are
+aborted on reload to trigger client reconnection.
+
+> [!WARNING]
+> The watch is recursive: keep only files that should trigger a reload in the
+> script's directory (`serve.nu`, `templates/`, `static/`, ...). Anything else
+> that churns there reloads the handler too.
+
+### Serving Static Files
+
+#### `.static <root> <path> [--fallback <file>]`
+
+You can serve the files in a directory with `.static`, giving it the directory
+and the request path:
+
+```bash
+$ http-nu :3001 -c '{|req| .static ./site $req.path}'
+$ curl -s localhost:3001/docs/
+<h1>docs</h1>
+$ curl -sI localhost:3001/docs
+HTTP/1.1 308 Permanent Redirect
+location: docs/
+```
+
+`.static` is the response, so anything the closure returns after it is ignored.
+
+For a single page app, `--fallback` serves a file for any path that has nothing
+behind it, so the app's own router can take over:
+
+```bash
+$ http-nu :3001 -c '{|req| .static ./site $req.path --fallback index.html}'
+$ curl -s localhost:3001/settings
+<h1>home</h1>
+```
+
+`.static` sends an ETag, so a browser that already has the file gets a
+`304 Not Modified` back. It also compresses text with brotli when the browser
+asks for it, and answers range requests, which Safari needs to play video.
+
+#### `.static-href <root> <path>`
+
+`.static-href` gives you a file's path with a version on the end, taken from a
+hash of the file:
+
+```bash
+$ http-nu :3001 -c '{|req|
+  if $req.path == "/" {
+    $"<link rel=stylesheet href=(.static-href ./site /style.css)>"
+  } else {
+    .static ./site $req.path
+  }
+}'
+$ curl -s localhost:3001/
+<link rel=stylesheet href=/style.css?v=f279778f>
+$ curl -sI 'localhost:3001/style.css?v=f279778f' | grep cache-control
+cache-control: public, max-age=31536000, immutable
+```
+
+When the version matches, `.static` tells the browser to keep the file for a
+year. Change the file and its version changes too, so the next page load fetches
+the new one.
+
+### Logging
+
+Control log output with `--log-format`:
+
+- `human` (default): Live-updating terminal output with startup banner,
+  per-request progress lines showing timestamp, IP, method, path, status,
+  timing, and bytes
+- `jsonl`: Structured JSON lines with `scru128` stamps for log aggregation
+
+Each request emits 3 phases: **request** (received), **response** (headers
+sent), **complete** (body finished).
+
+**Human format**
+
+<img width="1835" alt="human format logging output" src="https://github.com/user-attachments/assets/af4f3022-f362-4c93-82c0-5d18ffb3d9ac" />
+
+**JSONL format**
+
+Events share a `request_id` for correlation:
+
+```bash
+$ http-nu --log-format jsonl :3001 '{|req| "hello"}'
+{"stamp":"...","message":"started","address":"http://127.0.0.1:3001","startup_ms":42}
+{"stamp":"...","message":"request","request_id":"...","method":"GET","path":"/","request":{...}}
+{"stamp":"...","message":"response","request_id":"...","status":200,"headers":{...},"latency_ms":1}
+{"stamp":"...","message":"complete","request_id":"...","bytes":5,"duration_ms":2}
+```
+
+Lifecycle events: `started`, `reloaded`, `stopping`, `stopped`, `stop_timed_out`
+
+With `--store`, `started` also carries `store_ms`: how long opening the store
+took, which `startup_ms` doesn't count.
+
+Only these headers are logged, for both requests and responses: `host`,
+`user-agent`, `accept`, `content-type`, `content-length`, `content-encoding`,
+`cache-control`. Query values are logged empty: `/p?token=abc&page=2` is logged
+as `/p?token=&page=`. `--log-headers` sets a different list:
+
+```bash
+$ http-nu --log-format jsonl --log-headers host,user-agent,x-request-id :3001 ./serve.nu
+```
+
+The `print` command outputs to the logging system (appears as `message: "print"`
+in JSONL).
+
+Errors are log events too (`message: "error"`): a script that fails to load or
+to handle a request, connection and store failures, and panics. With
+`--log-format jsonl` they are JSON lines on stdout like everything else, so
+stderr is left for bad command-line flags. An error the server can't run past is
+written out before it exits.
+
+### Trusted Proxies
+
+When behind a reverse proxy, use `--trust-proxy` to extract client IP from
+`X-Forwarded-For`. Accepts CIDR notation, repeatable:
+
+```bash
+$ http-nu --trust-proxy 10.0.0.0/8 --trust-proxy 192.168.0.0/16 :3001 '{|req| $req.trusted_ip}'
+```
+
+The `trusted_ip` field is resolved by parsing `X-Forwarded-For` right-to-left,
+stopping at the first IP not in a trusted range. Falls back to `remote_ip` when:
+
+- No `--trust-proxy` flags provided
+- Remote IP is not in trusted ranges
+- No `X-Forwarded-For` header present
+
+### TLS Support
+
+Enable TLS by providing a PEM file containing both certificate and private key:
+
+```bash
+$ http-nu :3001 --tls combined.pem -c '{|req| "Secure Hello"}'
+$ curl -k https://localhost:3001
+Secure Hello
+```
+
+Generate a self-signed certificate for testing:
+
+```bash
+$ openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem -days 365 -nodes
+$ cat cert.pem key.pem > combined.pem
+```
+
+HTTP/2 is automatically enabled for TLS connections:
+
+```bash
+$ curl -k --http2 -si https://localhost:3001 | head -1
+HTTP/2 200
+```
+
+#### Client certificates (mutual TLS)
+
+`--tls-client-ca` takes a PEM file of certificate authorities. Each client must
+then show a certificate one of them signed. Without one, or with one from
+another authority, the TLS handshake fails and the closure never runs. The
+client's certificate reaches the closure as `$req.client_cert`:
+
+```bash
+$ http-nu :3001 --tls combined.pem --tls-client-ca ca.pem -c '{|req| $req.client_cert.subject}'
+$ curl -k --cert alice.pem https://localhost:3001
+O=http-nu tests, CN=alice
+```
+
+`$req.client_cert` holds the certificate's `subject`, `issuer`, `serial`,
+`not_after` (a date) and `sha256` (its fingerprint, in hex).
+
+With `--tls-client-optional`, a client without a certificate connects too, and
+its requests have no `$req.client_cert`. A certificate it does show must still
+come from one of the authorities:
+
+```bash
+$ http-nu :3001 --tls combined.pem --tls-client-ca ca.pem --tls-client-optional -c '{|req| $req.client_cert?.subject? | default "anonymous"}'
+$ curl -k https://localhost:3001
+anonymous
+$ curl -k --cert alice.pem https://localhost:3001
+O=http-nu tests, CN=alice
+```
+
+`tests/gen-mtls-certs.sh` makes an authority and certificates to try it with.
+The authorities file is read once, when http-nu starts. `--tls-client-ca` takes
+one file: to accept clients of several authorities, put each authority's
+certificate in it, one after another:
+
+```nushell
+[ca-one.pem ca-two.pem] | each { open --raw } | str join | save ca.pem
+```
+
+## State & storage
+
+Keep state across requests: in-memory SQLite, an ephemeral bus, and a durable
+event store.
 
 ### In-memory SQLite
 
@@ -722,10 +763,13 @@ page says how.
 ```nushell
 {|req|
   .last quotes --follow
-  | each {|frame| $frame.meta | to datastar-patch-elements }
+  | each {|frame| {data: $frame.meta} }
   | to sse
 }
 ```
+
+`to sse` pairs naturally with the [Datastar SDK](#datastar-sdk) when you want
+this stream to drive live DOM updates.
 
 **Combining with the [Local Bus](#local-bus):**
 
@@ -757,7 +801,7 @@ The bus differs from `.append` / `.cat`:
 
 See the [xs documentation](https://www.cross.stream) to learn more.
 
-### Reverse Proxy
+## Reverse Proxy
 
 You can proxy HTTP requests to backend servers using the `.reverse-proxy`
 command. This command takes a target URL and an optional configuration record.
@@ -780,14 +824,14 @@ closure will be ignored.
 - With `preserve_host: false`: Sets Host header to match the target backend
   hostname
 
-#### Basic Usage
+### Basic Usage
 
 ```bash
 # Simple proxy to backend server
 $ http-nu :3001 -c '{|req| .reverse-proxy "http://localhost:8080"}'
 ```
 
-#### Configuration Options
+### Configuration Options
 
 The optional second parameter allows you to customize the proxy behavior:
 
@@ -801,7 +845,7 @@ The optional second parameter allows you to customize the proxy behavior:
 }
 ```
 
-#### Examples
+### Examples
 
 **Add custom headers:**
 
@@ -869,6 +913,10 @@ $ http-nu :3001 -c '{|req|
 }'
 # Force context-id=smidgeons, remove debug param, preserve others
 ```
+
+## Templates & output
+
+Render templates, and turn code and Markdown into HTML.
 
 ### Templates
 
@@ -983,108 +1031,9 @@ fn main() {}
 <pre><code class="language-rust"><span class="source rust">...
 ````
 
-### Evaluating User-Submitted Scripts
+## Embedded Modules
 
-The `.run` command parses, compiles, and evaluates a nushell script string. Use
-it to build web UIs that let users submit and run arbitrary commands -- an
-in-browser REPL, for example. Pipeline input is forwarded to the script.
-
-```nushell
-"hello" | .run 'str uppercase'            # => HELLO
-[1 2 3] | .run 'math sum'                # => 6
-```
-
-Parse, compile, and runtime errors surface as distinct error types with source
-excerpts pointing at the offending span. Each call runs against a clone of the
-engine state, so any `def`, `let`, or `use` lives only for the call's duration;
-the caller's bindings and environment are also hidden from the script.
-
-> [!WARNING]
-> The submitted script has full access to whatever the http-nu process can do --
-> files, network, the embedded store. Only expose `.run` on localhost or in
-> trusted environments.
-
-### Streaming Input
-
-In Nushell, input only streams when received implicitly. Referencing `$in`
-collects the entire input into memory.
-
-```nushell
-# Streams: command receives input implicitly
-{|req| from json }
-
-# Buffers: $in collects before piping
-{|req| $in | from json }
-```
-
-For routing, `dispatch` must be first in the closure to receive the body. In
-handlers, put body-consuming commands first:
-
-```nushell
-{|req|
-  dispatch $req [
-    (route {method: "POST"} {|req ctx|
-      from json  # receives body implicitly
-    })
-  ]
-}
-```
-
-### Plugins
-
-Load Nushell plugins to extend available commands.
-
-```bash
-$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc :3001 '{|req| 5 | inc}'
-$ curl -s localhost:3001
-6
-```
-
-Multiple plugins:
-
-```bash
-$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc --plugin ~/.cargo/bin/nu_plugin_query :3001 '{|req| ...}'
-```
-
-Works with eval:
-
-```bash
-$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc eval -c '1 | inc'
-2
-```
-
-Nushell's plugin management commands (`plugin list`, `plugin stop`,
-`plugin use`, `plugin add`, `plugin rm`) are available. `plugin list --engine`
-shows the plugins loaded with `--plugin`, including the process id when running:
-
-```bash
-$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc eval -c 'plugin list --engine | select name status pid'
-```
-
-### Module Paths
-
-Make module paths available with `-I` / `--include-path`:
-
-```bash
-$ http-nu -I ./lib -I ./vendor :3001 '{|req| use mymod.nu; ...}'
-```
-
-### Runtime Constants
-
-The `$HTTP_NU` const is available in all scripts and reflects the CLI options
-the server was started with:
-
-```nushell
-$HTTP_NU
-# => {dev: false, datastar: true, datastar_rocket: false, watch: false, store: "./store", topic: null, expose: null, tls: null, services: false}
-
-$HTTP_NU.store != null  # check if store is available
-$HTTP_NU.dev            # true when --dev was passed
-```
-
-### Embedded Modules
-
-#### Routing
+### Routing
 
 http-nu includes an embedded routing module for declarative request handling.
 The request body is available to handlers as `$in`.
@@ -1133,6 +1082,21 @@ Routes match in order. First match wins. Closure tests return a record (match,
 context passed to handler) or null (no match). If no routes match, returns
 `501 Not Implemented`.
 
+`dispatch` must come first in the closure to receive the request body, and
+inside a handler put body-consuming commands (`from json`, etc.) first, since
+input only streams when received implicitly (see
+[Streaming Input](#streaming-input)):
+
+```nushell
+{|req|
+  dispatch $req [
+    (route {method: "POST"} {|req ctx|
+      from json  # receives body implicitly
+    })
+  ]
+}
+```
+
 **Mounting sub-handlers:**
 
 `mount` serves a handler under a path prefix. Requests to `/prefix` redirect to
@@ -1163,7 +1127,7 @@ $req | href "/about"
 # "/blog/about" when mounted under /blog, "/about" otherwise
 ```
 
-#### HTML DSL
+### HTML DSL
 
 Build HTML with Nushell. Lisp-style nesting with uppercase tags.
 
@@ -1237,7 +1201,7 @@ let tpl = .mj compile --inline (UL (_for {item: items} (LI (_var "item"))))
 # <ul><li>a</li><li>b</li><li>c</li></ul>
 ```
 
-#### Datastar SDK
+### Datastar SDK
 
 Generate [Datastar](https://data-star.dev) SSE events for hypermedia
 interactions. Follows the
@@ -1346,7 +1310,7 @@ to datastar-redirect []: string -> record  # "/url" | to datastar-redirect
 from datastar-signals [req: record]: string -> record  # $in | from datastar-signals $req
 ```
 
-#### Responses
+### Responses
 
 `response set` sets a response's status and headers in one step:
 
@@ -1396,7 +1360,7 @@ one line:
 }
 ```
 
-#### Cookies
+### Cookies
 
 Set and parse HTTP cookies with secure defaults.
 
@@ -1455,10 +1419,10 @@ cookie delete [
 ]: any -> any
 ```
 
-#### Documentation sites
+### Documentation sites
 
 `docs serve` serves Markdown as a documentation site. Keep the docs as one
-README, however long, or as one Markdown file for each page.
+README, however long, or as a folder of Markdown files.
 
 **One README:** `docs split` makes the pages from it.
 
@@ -1480,12 +1444,16 @@ titled "TLS Support", at `/docs/tls-support`. Links between sections, such as
 `[TLS Support](#tls-support)`, are changed to go to the new pages. Links to
 files, such as `[License](LICENSE)`, go to the address in `--files`.
 
-**One file for each page:** each file starts with a `# Title`. This serves every
-file in `docs/`.
+**A folder of Markdown files:** `docs load` makes a page from each file. Each
+file starts with a `# Title`.
 
 ```nushell
-let pages = ls docs/*.md | each {|f| open --raw $f.name | docs split --level 1 } | flatten
+let pages = docs load docs/
 ```
+
+`docs/guides/tls.md` becomes a page at `/docs/guides/tls`. An `index.md` or
+`README.md` is the page for its folder. Links between the files, such as
+`[TLS](guides/tls.md)`, are changed to go to the pages.
 
 Or list the pages, to set their addresses, their order and their headings in the
 sidebar. The title is then set in the list, and left out of the file.
@@ -1510,9 +1478,31 @@ A page can have these fields:
 - `section`: the sidebar heading to list it under. Optional.
 - `description`: a line shown under its title in the list of pages. Optional.
 
-To change the CSS, add `css` to the site's record. It goes after the built-in
-stylesheet. To replace the built-in HTML, add `layout`, a closure that gets the
-page and returns the whole document:
+The colours and fonts are [Stellar CSS](https://data-star.dev/pro) tokens, with
+sample values in [tokens.css](src/stdlib/docs/tokens.css). To set your own, add
+`css` to the site's record. It goes after the built-in stylesheet, so it can
+change the layout too:
+
+```nushell
+docs serve $req {name: "Tool" pages: $pages css: (open --raw site.css)}
+```
+
+```css
+:root {
+  --neutral-1: #0077b6; /* the page */
+  --neutral-3: #2b7fc7; /* raised parts, such as the search box */
+  --neutral-4: #4587d8; /* lines */
+  --neutral-7: #fff; /* quieter text */
+  --neutral-12: #fff; /* text */
+  --primary-8: #fff; /* links */
+}
+```
+
+Write the values by hand, or make them with Stellar CSS, which is part of
+Datastar Pro.
+
+To replace the built-in HTML, add `layout`, a closure that gets the page and
+returns the whole document:
 
 ```nushell
 docs serve $req {
@@ -1542,10 +1532,21 @@ docs split [
   --files: string             # Added before links to files
 ]: string -> table<path, title, description, body>
 
+docs load [
+  folder: path
+  --base: string              # Added before links to other pages
+  --files: string             # Added before links to other files
+]: nothing -> table<path, title, description, body>
+
 docs render []: record -> record<body, headings>  # one page's HTML and headings
 ```
 
-## Eval Subcommand
+## Extending & eval
+
+The eval subcommand, editor support, plugins, module paths, evaluating user
+scripts, and releases.
+
+### Eval Subcommand
 
 Test http-nu commands without running a server.
 
@@ -1566,7 +1567,7 @@ $ http-nu eval -c '.mj compile --inline "Hello, {{ name }}" | describe'
 CompiledTemplate
 ```
 
-### Unit Testing Endpoints
+#### Unit Testing Endpoints
 
 `source` loads a handler script and returns the closure. `do` invokes it with a
 request record. `assert` checks the response.
@@ -1588,7 +1589,7 @@ $ http-nu eval test.nu
 
 See [`examples/tao/test.nu`](examples/tao/test.nu).
 
-## Editor Support
+### Editor Support
 
 An editor checking a script with `nu --lsp` doesn't know http-nu's embedded
 modules or its commands, so `use http-nu/html *` shows "Module not found" and
@@ -1612,20 +1613,93 @@ language-servers = ["http-nu"]
 In VS Code, the Nushell extension's `nushellExecutablePath` setting picks the
 language server's binary, but its terminal and debugger use the same setting.
 
-## Building and Releases
+### Plugins
+
+Load Nushell plugins to extend available commands.
+
+```bash
+$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc :3001 '{|req| 5 | inc}'
+$ curl -s localhost:3001
+6
+```
+
+Multiple plugins:
+
+```bash
+$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc --plugin ~/.cargo/bin/nu_plugin_query :3001 '{|req| ...}'
+```
+
+Works with eval:
+
+```bash
+$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc eval -c '1 | inc'
+2
+```
+
+Nushell's plugin management commands (`plugin list`, `plugin stop`,
+`plugin use`, `plugin add`, `plugin rm`) are available. `plugin list --engine`
+shows the plugins loaded with `--plugin`, including the process id when running:
+
+```bash
+$ http-nu --plugin ~/.cargo/bin/nu_plugin_inc eval -c 'plugin list --engine | select name status pid'
+```
+
+### Module Paths
+
+Make module paths available with `-I` / `--include-path`:
+
+```bash
+$ http-nu -I ./lib -I ./vendor :3001 '{|req| use mymod.nu; ...}'
+```
+
+### Runtime Constants
+
+The `$HTTP_NU` const is available in all scripts and reflects the CLI options
+the server was started with:
+
+```nushell
+$HTTP_NU
+# => {dev: false, datastar: true, datastar_rocket: false, watch: false, store: "./store", topic: null, expose: null, tls: null, services: false}
+
+$HTTP_NU.store != null  # check if store is available
+$HTTP_NU.dev            # true when --dev was passed
+```
+
+### Evaluating User-Submitted Scripts
+
+The `.run` command parses, compiles, and evaluates a nushell script string. Use
+it to build web UIs that let users submit and run arbitrary commands -- an
+in-browser REPL, for example. Pipeline input is forwarded to the script.
+
+```nushell
+"hello" | .run 'str uppercase'            # => HELLO
+[1 2 3] | .run 'math sum'                # => 6
+```
+
+Parse, compile, and runtime errors surface as distinct error types with source
+excerpts pointing at the offending span. Each call runs against a clone of the
+engine state, so any `def`, `let`, or `use` lives only for the call's duration;
+the caller's bindings and environment are also hidden from the script.
+
+> [!WARNING]
+> The submitted script has full access to whatever the http-nu process can do --
+> files, network, the embedded store. Only expose `.run` on localhost or in
+> trusted environments.
+
+### Building and Releases
 
 This project uses [Dagger](https://dagger.io) for cross-platform containerized
 builds that run identically locally and in CI. This means you can test builds on
 your machine before pushing tags to trigger releases.
 
-### Available Build Targets
+#### Available Build Targets
 
 - **Windows** (`windows-build`)
 - **macOS ARM64** (`darwin-build`)
 - **Linux ARM64** (`linux-arm-64-build`)
 - **Linux AMD64** (`linux-amd-64-build`)
 
-### Examples
+#### Examples
 
 Build a Windows binary locally:
 
@@ -1643,13 +1717,13 @@ dagger call windows-env --src upload --src "." terminal
 The `upload` function filters files to avoid uploading everything in your local
 directory.
 
-### GitHub Releases
+#### GitHub Releases
 
 The GitHub workflow automatically builds all platforms and creates releases when
 you push a version tag (e.g., `v1.0.0`). Development tags containing `-dev.` are
 marked as prereleases.
 
-## History
+### History
 
 If you prefer POSIX to [Nushell](https://www.nushell.sh), this project has a
 cousin called [http-sh](https://github.com/cablehead/http-sh).
