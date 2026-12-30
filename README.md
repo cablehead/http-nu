@@ -1457,17 +1457,16 @@ cookie delete [
 
 #### Documentation sites
 
-`docs serve` serves Markdown as a documentation site. Give it the site's name
-and a list of pages:
+`docs serve` serves Markdown as a documentation site. Keep the docs as one
+README, however long, or as one Markdown file for each page.
+
+**One README:** `docs split` makes the pages from it.
 
 ```nushell
 use http-nu/router *
 use http-nu/docs *
 
-let pages = [
-  {section: "Start" path: "install" title: "Install" body: "Run `brew install tool`."}
-  {section: "Guides" path: "guides/tls" title: "TLS" body: {|| open --raw tls.md }}
-]
+let pages = open --raw README.md | docs split --files https://github.com/me/tool/blob/main
 
 {|req|
   dispatch $req [
@@ -1476,9 +1475,31 @@ let pages = [
 }
 ```
 
-This serves the list of pages at `/docs`, and the pages at `/docs/install` and
-`/docs/guides/tls`. Each page has a sidebar, and links to the pages before and
-after it. Run http-nu with `--datastar` to add a search box.
+Each second-level heading starts a new page, so `## TLS Support` becomes a page
+titled "TLS Support", at `/docs/tls-support`. Links between sections, such as
+`[TLS Support](#tls-support)`, are changed to go to the new pages. Links to
+files, such as `[License](LICENSE)`, go to the address in `--files`.
+
+**One file for each page:** each file starts with a `# Title`. This serves every
+file in `docs/`.
+
+```nushell
+let pages = ls docs/*.md | each {|f| open --raw $f.name | docs split --level 1 } | flatten
+```
+
+Or list the pages, to set their addresses, their order and their headings in the
+sidebar. The title is then set in the list, and left out of the file.
+
+```nushell
+let pages = [
+  {section: "Start" path: "install" title: "Install" body: (open --raw docs/install.md)}
+  {section: "Guides" path: "guides/tls" title: "TLS" body: (open --raw docs/tls.md)}
+]
+```
+
+Either way, `/docs` is a list of the pages. Each page has a sidebar, and links
+to the pages before and after it. Run http-nu with `--datastar` to add a search
+box.
 
 A page can have these fields:
 
@@ -1488,17 +1509,6 @@ A page can have these fields:
   returns either one. The closure runs on every request.
 - `section`: the sidebar heading to list it under. Optional.
 - `description`: a line shown under its title in the list of pages. Optional.
-
-`docs split` makes the pages from one Markdown document:
-
-```nushell
-let pages = open --raw README.md | docs split --files https://github.com/me/tool/blob/main
-```
-
-Each second-level heading starts a new page, so `## TLS Support` becomes a page
-titled "TLS Support". Links between sections, such as
-`[TLS Support](#tls-support)`, are changed to go to the new pages. Links to
-files, such as `[License](LICENSE)`, go to the address in `--files`.
 
 To change the CSS, add `css` to the site's record. It goes after the built-in
 stylesheet. To replace the built-in HTML, add `layout`, a closure that gets the

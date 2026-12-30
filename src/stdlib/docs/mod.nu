@@ -1,5 +1,8 @@
 # Serve Markdown as a documentation site
 #
+# Keep the docs as one README, however long, which `docs split` splits into
+# pages, or as one Markdown file for each page.
+#
 # A page is a record with these fields:
 #
 # - path: its address on the site, such as "install" or "guides/tls"
@@ -8,8 +11,6 @@
 # - section: the sidebar heading to list it under (optional)
 # - description: a line shown under its title in the list of pages, and given to
 #   search engines (optional)
-#
-# `docs split` makes the pages from one Markdown document, such as a README.
 #
 # # Example
 #
