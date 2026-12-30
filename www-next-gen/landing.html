@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description"
+      content="A tiny, Nushell-scriptable HTTP server: hand it a closure and you have a server. Streaming, SSE, templates, and an embedded event store, all in one binary.">
+    <title>http-nu</title>
+    <link rel="icon" type="image/png" href="/assets/ellie.png">
+    <script>
+    document.documentElement.classList.toggle(
+      "dark",
+      matchMedia("(prefers-color-scheme: dark)").matches,
+    );
+    </script>
+    <link rel="stylesheet" href="/assets/stellar.css">
+    <link rel="stylesheet" href="/assets/site.css">
+  </head>
+  <body class="landing">
+    <header>
+      <a href="/">http-nu</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/cablehead/http-nu">GitHub</a>
+    </header>
+    <main class="tagline">
+      <svg viewBox="0 0 600 70">
+        <path d="M 20,65 Q 70,45 100,38" stroke="currentColor" fill="none" />
+        <path id="curve-top" d="M 100,38 Q 300,15 500,38" fill="none" />
+        <text>
+          <textPath href="#curve-top" startOffset="50%"
+            text-anchor="middle">The surprisingly performant</textPath>
+        </text>
+        <path d="M 500,38 Q 530,45 580,65" stroke="currentColor" fill="none" />
+      </svg>
+      <img src="/assets/ellie.png"
+        alt="An elephant with a heart, between code brackets">
+      <div class="badges">
+        <span
+          class="badge"><a href="https://www.nushell.sh">Nushell</a>-scriptable!</span>
+        <span
+          class="badge"><a href="https://cross.stream">cross.<span class="stream">stream</span></a>-powered</span>
+        <span
+          class="badge"><a href="https://data-star.dev">Datastar</a>-ready</span>
+      </div>
+      <span class="badge">HTTP Server</span>
+      <svg viewBox="0 0 600 70">
+        <path id="curve-bottom" d="M 50,15 Q 300,65 550,15" fill="none" />
+        <text>
+          <textPath href="#curve-bottom" startOffset="50%"
+            text-anchor="middle">that fits in your back pocket</textPath>
+        </text>
+      </svg>
+    </main>
+    <svg class="wave" viewBox="0 0 1200 150" preserveAspectRatio="none">
+      <path d="M0,50 Q300,150 600,50 T1200,50 L1200,150 L0,150 Z"
+        fill="var(--named-green-0)" />
+      <path d="M0,80 Q300,0 600,80 T1200,80 L1200,150 L0,150 Z"
+        fill="var(--named-orange-0)" />
+    </svg>
+  </body>
+</html>
