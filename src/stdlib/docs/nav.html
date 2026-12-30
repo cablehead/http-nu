@@ -1,0 +1,12 @@
+{% for section in sections -%}
+{% if section.name %}<p class="docs-section">{{ section.name }}</p>{% endif -%}
+<ul>
+  {%- for page in section.pages -%}
+  <li><a href="{{ base }}{{ page.path }}"{% if page.path == current %} aria-current="page"{% endif %}>{{ page.title }}</a>
+    {%- if page.path == current and headings -%}
+    <ul>{% for h in headings %}<li><a href="#{{ h.id }}">{{ h.html | safe }}</a></li>{% endfor %}</ul>
+    {%- endif -%}
+  </li>
+  {%- endfor -%}
+</ul>
+{%- endfor %}

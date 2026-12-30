@@ -12,6 +12,24 @@ const DATASTAR_MOD: &str = include_str!("datastar/mod.nu");
 const HTTP_MOD: &str = include_str!("http/mod.nu");
 const DOCS_MOD: &str = include_str!("docs/mod.nu");
 
+// The docs module's CSS and HTML are files of their own. Nushell can't read a
+// file inside the binary, so each one becomes a constant in a module.
+const DOCS_FILES: &str = concat!(
+    "export const TOKENS = r####'",
+    include_str!("docs/tokens.css"),
+    "'####\nexport const STYLE = r####'",
+    include_str!("docs/docs.css"),
+    "'####\nexport const PAGE = r####'",
+    include_str!("docs/page.html"),
+    "'####\nexport const NAV = r####'",
+    include_str!("docs/nav.html"),
+    "'####\nexport const SEARCH = r####'",
+    include_str!("docs/search.html"),
+    "'####\nexport const LIST = r####'",
+    include_str!("docs/list.html"),
+    "'####\n"
+);
+
 fn create_virt_file(working_set: &mut StateWorkingSet, name: &str, content: &str) -> VirtualPathId {
     let sanitized_name = PathBuf::from(name).to_string_lossy().to_string();
     let file_id = working_set.add_file(&sanitized_name, content.as_bytes());
@@ -44,7 +62,15 @@ pub fn load_http_nu_stdlib(engine_state: &mut EngineState) -> Result<(), miette:
         let name = mod_dir.join(filename);
         let virt_file_id = create_virt_file(&mut working_set, &name.to_string_lossy(), content);
 
-        let mod_dir_filelist = vec![virt_file_id];
+        let mut mod_dir_filelist = vec![virt_file_id];
+        if std_subdir_name == "http-nu/docs" {
+            let files = mod_dir.join("files.nu");
+            mod_dir_filelist.push(create_virt_file(
+                &mut working_set,
+                &files.to_string_lossy(),
+                DOCS_FILES,
+            ));
+        }
         let virt_dir_id = working_set.add_virtual_path(
             mod_dir.to_string_lossy().to_string(),
             VirtualPath::Dir(mod_dir_filelist),

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ description }}">
+  <title>{{ title }}{% if title != name %} - {{ name }}{% endif %}</title>
+  <!-- Stellar CSS keeps its dark values under :root.dark -->
+  <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
+  <style>{{ css | safe }}</style>
+</head>
+<body>
+  <header>
+    <a href="{{ base }}">{{ name }}</a>
+    <button type="button" popovertarget="docs-nav">Pages</button>
+    {{ search | safe }}
+    {%- for link in links %}
+    <a href="{{ link.href }}">{{ link.label }}</a>
+    {%- endfor %}
+  </header>
+  <!-- on a phone this is a menu, which closes once a link in it is followed -->
+  <nav id="docs-nav" popover="auto" aria-label="Pages" onclick="event.target.closest('a') && this.hidePopover()">
+    {{- nav | safe -}}
+  </nav>
+  <main>
+    <h1>{{ title }}</h1>
+    {{ body | safe }}
+    <nav class="docs-pager" aria-label="Previous and next">
+      {% if prev %}<a href="{{ base }}{{ prev.path }}" rel="prev"><small>Previous</small>{{ prev.title }}</a>{% else %}<span></span>{% endif %}
+      {% if next %}<a href="{{ base }}{{ next.path }}" rel="next"><small>Next</small>{{ next.title }}</a>{% endif %}
+    </nav>
+  </main>
+</body>
+</html>
