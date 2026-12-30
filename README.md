@@ -1482,8 +1482,10 @@ either, which runs each time the page is drawn. `description` is optional and
 shows on the page's card. The table can come from anywhere: a folder, a store,
 or one long document.
 
-`docs split` cuts a document into that table, one page for each `##`. A link to
-a heading (`#tls`) goes to the page the heading is now on:
+`docs split` cuts one Markdown document into that table. Each second-level
+heading starts a new page, so `## TLS Support` becomes a page titled "TLS
+Support". Links between the document's sections, such as
+`[TLS Support](#tls-support)`, are changed to go to the new pages:
 
 ```nushell
 let pages = open --raw README.md | docs split --files https://github.com/me/tool/blob/main
