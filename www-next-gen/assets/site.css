@@ -25,6 +25,10 @@
   font-display: swap;
 }
 :root {
+  --font-mono: "Iosevka X", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: "Source Sans 3", system-ui, sans-serif;
+}
+:root {
   --neutral-1: var(--named-ocean-0);
   --neutral-3: var(--named-ocean-1);
   --neutral-4: var(--named-ocean-2);

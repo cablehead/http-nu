@@ -16,7 +16,6 @@ let site = {
   css: ([stellar.css site.css] | each {|f| open --raw ($HERE | path join assets $f) } | str join)
   pages: [
     ...($reference | insert section "Reference")
-    ...(docs load ($HERE | path join how-tos) | insert section "How-tos")
     ...(docs load ($HERE | path join tutorials) | insert section "Tutorials")
   ]
 }
