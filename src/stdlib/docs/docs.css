@@ -94,10 +94,10 @@ search input:focus { outline: none; border-color: var(--primary-8); }
   header > div, .docs-home { grid-column: 2 / 5; }
   #docs-nav { grid-column: 2; }
   main { grid-column: 3; }
-  #docs-toc { display: block; grid-column: 4; padding: 2rem var(--gutter) 3rem 1rem; text-align: right; }
-  #docs-toc a { color: inherit; text-decoration: none; }
+  #docs-toc { display: block; grid-column: 4; padding: 2rem var(--gutter) 3rem 1rem; }
+  #docs-toc a { display: block; padding: .25rem 0; line-height: 1.3; color: inherit; text-decoration: none; }
   #docs-toc a:hover { color: var(--primary-8); }
-  #docs-toc .l3 { padding-right: 1rem; }
+  #docs-toc .l3 { padding-left: 1rem; }
 }
 
 /* A phone has one column, which all scrolls, with the sidebar at the end. */
