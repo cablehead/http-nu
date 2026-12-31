@@ -25,7 +25,7 @@ pre {
 }
 /* The code scrolls, and the copy button sits beside it. */
 pre > code { flex: 1; padding: 1rem 1.5rem; overflow-x: auto; font: inherit; color: inherit; }
-.docs-copy { align-self: start; padding: 1rem 1.5rem 0 .5rem; border: 0; background: none; color: inherit; opacity: .7; line-height: inherit; cursor: pointer; }
+.docs-copy { align-self: start; padding: 1rem 1.5rem 0 .5rem; border: 0; background: none; color: inherit; opacity: .7; font: inherit; cursor: pointer; }
 .docs-copy:hover { opacity: 1; }
 .docs-copy:not([data-copied]) > svg + svg, .docs-copy[data-copied] > svg:first-child { display: none; }
 table { display: block; overflow-x: auto; border-collapse: collapse; }
