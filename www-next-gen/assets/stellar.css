@@ -27,6 +27,8 @@
   --named-red-0-on: oklch(100% 0 89.876);
   --named-sand-0: oklch(89.435% 0.0791 85.447);
   --named-stream-0: oklch(80.425% 0.1459 219.515);
+  --named-violet-0: oklch(37.964% 0.1783 293.745);
+  --named-violet-0-on: oklch(100% 0 89.876);
 }
 :root.dark {
   --code-bg: oklch(12.666% 0.0215 103.441);

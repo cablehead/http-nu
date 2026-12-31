@@ -3,59 +3,109 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description"
-      content="A tiny, Nushell-scriptable HTTP server: hand it a closure and you have a server. Streaming, SSE, templates, and an embedded event store, all in one binary.">
+    <meta name="description" content="{{ about }}">
+    <meta property="og:title" content="http-nu">
+    <meta property="og:description" content="{{ about }}">
+    <meta property="og:image" content="https://http-nu.cross.stream/assets/og.png">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary_large_image">
     <title>http-nu</title>
     <link rel="icon" type="image/png" href="/assets/ellie.png">
-    <script>
-    document.documentElement.classList.toggle(
-      "dark",
-      matchMedia("(prefers-color-scheme: dark)").matches,
-    );
-    </script>
+    <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
     <link rel="stylesheet" href="/assets/stellar.css">
+    <link rel="stylesheet" href="/assets/syntax.css">
     <link rel="stylesheet" href="/assets/site.css">
+    <script type="module" src="{{ datastar }}"></script>
   </head>
   <body class="landing">
+    {%- set copy %}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>{% endset %}
     <header>
       <a href="/">http-nu</a>
-      <a href="/docs/">Docs</a>
-      <a href="https://github.com/cablehead/http-nu">GitHub</a>
+      <nav>
+        <a href="/docs/">Docs</a>
+        <a href="/docs/build-a-live-guestbook">Tutorial</a>
+        <a href="/examples/">Examples</a>
+        {%- for link in links %}
+        <a href="{{ link.href }}">{{ link.label }}</a>
+        {%- endfor %}
+      </nav>
     </header>
-    <main class="tagline">
-      <svg viewBox="0 0 600 70">
-        <path d="M 20,65 Q 70,45 100,38" stroke="currentColor" fill="none" />
-        <path id="curve-top" d="M 100,38 Q 300,15 500,38" fill="none" />
-        <text>
-          <textPath href="#curve-top" startOffset="50%"
-            text-anchor="middle">The surprisingly performant</textPath>
-        </text>
-        <path d="M 500,38 Q 530,45 580,65" stroke="currentColor" fill="none" />
-      </svg>
-      <img src="/assets/ellie.png"
-        alt="An elephant with a heart, between code brackets">
-      <div class="badges">
-        <span
-          class="badge"><a href="https://www.nushell.sh">Nushell</a>-scriptable!</span>
-        <span
-          class="badge"><a href="https://cross.stream">cross.<span class="stream">stream</span></a>-powered</span>
-        <span
-          class="badge"><a href="https://data-star.dev">Datastar</a>-ready</span>
+    <main>
+      <div class="splash">
+        <svg viewBox="0 0 600 70">
+          <path d="M 20,65 Q 70,45 100,38" stroke="currentColor" fill="none" />
+          <path id="curve-top" d="M 100,38 Q 300,15 500,38" fill="none" />
+          <text><textPath href="#curve-top" startOffset="50%" text-anchor="middle">The surprisingly performant</textPath></text>
+          <path d="M 500,38 Q 530,45 580,65" stroke="currentColor" fill="none" />
+        </svg>
+        <img src="/assets/ellie.png" alt="An elephant with a heart, between code brackets">
+        <div class="badges">
+          <span><a href="https://www.nushell.sh">Nushell</a>-scriptable!</span>
+          <span><a href="https://cross.stream">cross.<b>stream</b></a>-powered</span>
+          <span><a href="https://data-star.dev">Datastar</a>-ready</span>
+          <span>HTTP Server</span>
+        </div>
+        <svg viewBox="0 0 600 70">
+          <path id="curve-bottom" d="M 50,15 Q 300,65 550,15" fill="none" />
+          <text><textPath href="#curve-bottom" startOffset="50%" text-anchor="middle">that fits in your back pocket</textPath></text>
+        </svg>
       </div>
-      <span class="badge">HTTP Server</span>
-      <svg viewBox="0 0 600 70">
-        <path id="curve-bottom" d="M 50,15 Q 300,65 550,15" fill="none" />
-        <text>
-          <textPath href="#curve-bottom" startOffset="50%"
-            text-anchor="middle">that fits in your back pocket</textPath>
-        </text>
+      <svg class="waves" viewBox="0 0 1200 150" preserveAspectRatio="none">
+        <path d="M0,50 Q300,150 600,50 T1200,50 L1200,150 L0,150 Z" fill="var(--named-green-0)" />
+        <path d="M0,80 Q300,0 600,80 T1200,80 L1200,150 L0,150 Z" fill="var(--named-orange-0)" />
       </svg>
+
+      <h2 id="give-it-a-try"><a href="#give-it-a-try">Give it a try</a>
+        <img src="https://data-star.dev/cdn-cgi/image/format=auto,width=96/static/images/rocket-animated-1d781383a0d7cbb1eb575806abeec107c8a915806fb55ee19e4e33e8632c75e5.gif" alt=""></h2>
+      <div class="install" data-signals:install="'{{ installs[0].run }}'">
+        <div class="bar">
+          {%- for i in installs %}
+          <button data-on:click="$install = '{{ i.run }}'" data-class:here="$install == '{{ i.run }}'">{{ i.name }}</button>
+          {%- endfor %}
+        </div>
+        <code>$ <span data-text="$install">{{ installs[0].run }}</span></code>
+        <button class="copy" aria-label="copy" data-on:click="navigator.clipboard.writeText($install)">{{ copy }}</button>
+      </div>
+
+      <h2 id="composable-html-dsl"><a href="#composable-html-dsl">Composable HTML DSL</a></h2>
+      <div class="demo">
+        <div class="window code">
+          <div class="bar dots"></div>
+          <button class="copy" aria-label="copy" onclick="navigator.clipboard.writeText(this.nextElementSibling.textContent.slice(2))">{{ copy }}</button>
+          <pre><span class="comment">$ r#'</span>
+{{ splash | safe }}<span class="comment">'# | http-nu :3001 -</span></pre>
+        </div>
+        <div class="window">
+          <div class="bar dots"><span>localhost:3001</span></div>
+          <div class="shown">{{ splash_shown | safe }}</div>
+        </div>
+      </div>
+
+      <h2 id="built-in-datastar-sdk"><a href="#built-in-datastar-sdk">Built-in Datastar SDK</a></h2>
+      <p>Adapted from <a href="https://data-star.dev">data-star.dev</a>'s intro example. Client-side: <code>data-signals</code> tracks <code>running</code> state. On click, <code>running=true</code> disables the button via <code>data-attr:disabled</code>.</p>
+      <p>Server-side: <code>from datastar-signals</code> extracts signals (like interval). <code>generate</code> streams values while maintaining state via its accumulator, building up the message character by character. Each iteration pipes through <code>to datastar-patch-elements</code> for DOM updates.</p>
+      <p>Finally, <code>append</code> adds a <code>to datastar-patch-signals</code> to set <code>running=false</code>, re-enabling the button when done. <code>to sse</code> handles Content-Type and formats everything as server-sent events.</p>
+      <div class="demo">
+        <div class="window code">
+          <div class="bar dots"></div>
+          <pre>{{ hello | safe }}</pre>
+        </div>
+        <div class="window">
+          <div class="bar dots"><span>/datastar-sse</span></div>
+          <div class="shown" data-signals:running="false">
+            <label>$interval:
+              <select data-bind:interval>
+                <option value="100">100ms</option>
+                <option value="200" selected>200ms</option>
+                <option value="300">300ms</option>
+                <option value="400">400ms</option>
+              </select>
+            </label>
+            <button data-attr:disabled="$running" data-on:click="$running = true; @get('/datastar-sse')">START</button>
+            <div id="message">click the button already</div>
+          </div>
+        </div>
+      </div>
     </main>
-    <svg class="wave" viewBox="0 0 1200 150" preserveAspectRatio="none">
-      <path d="M0,50 Q300,150 600,50 T1200,50 L1200,150 L0,150 Z"
-        fill="var(--named-green-0)" />
-      <path d="M0,80 Q300,0 600,80 T1200,80 L1200,150 L0,150 Z"
-        fill="var(--named-orange-0)" />
-    </svg>
   </body>
 </html>
