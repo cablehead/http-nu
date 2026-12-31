@@ -1,0 +1,6 @@
+<table>
+<tr><th>id</th><th>name</th><th>price</th><th>stock</th></tr>
+{% for r in records %}
+<tr><td>{{ r.id }}</td><td>{{ r.name }}</td><td>{{ r.price }}</td><td>{% if r.stock %}{{ r.stock }}{% else %}none{% endif %}</td></tr>
+{% endfor %}
+</table>
