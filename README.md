@@ -1478,10 +1478,10 @@ A page can have these fields:
 - `section`: the sidebar heading to list it under. Optional.
 - `description`: a line shown under its title in the list of pages. Optional.
 
-The colours, fonts and text sizes are [Stellar CSS](https://data-star.dev/pro) tokens, with
-sample values in [tokens.css](src/stdlib/docs/tokens.css). To set your own, add
-`css` to the site's record. It goes after the built-in stylesheet, so it can
-change the layout too:
+The colours, fonts and text sizes are [Stellar CSS](https://data-star.dev/pro)
+tokens, with sample values in [tokens.css](src/stdlib/docs/tokens.css). To set
+your own, add `css` to the site's record. It goes after the built-in stylesheet,
+so it can change the layout too:
 
 ```nushell
 docs serve $req {name: "Tool" pages: $pages css: (open --raw site.css)}
