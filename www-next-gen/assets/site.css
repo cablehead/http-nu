@@ -1,34 +1,8 @@
 /* http-nu's colours, on the names that http-nu/docs uses. The page is ocean in
    light mode and navy in dark mode, both named colours in stellar.config.json. */
-@font-face {
-  font-family: "Source Sans 3";
-  src: url("/assets/source-sans-3-400.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Source Sans 3";
-  src: url("/assets/source-sans-3-700.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Iosevka X";
-  src: url("/assets/iosevka-x-400.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Iosevka X";
-  src: url("/assets/iosevka-x-700.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-}
 :root {
-  --font-mono: "Iosevka X", ui-monospace, "SF Mono", Menlo, monospace;
-  --font-sans: "Source Sans 3", system-ui, sans-serif;
-}
-:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --neutral-1: var(--named-ocean-0);
   --neutral-3: var(--named-ocean-1);
   --neutral-4: var(--named-ocean-2);
@@ -44,16 +18,12 @@
   --neutral-12: var(--named-navy-0-on);
   --primary-8: var(--named-navy-0-on);
 }
-body {
-  font-size: 1.125rem;
-}
+/* the names of things are sand: the site, its headings and its code */
 :is(h1, h2, h3, h4),
-header > a:first-child,
-#docs-nav a[aria-current] {
+header span > a:first-child,
+#docs-nav a[aria-current],
+:not(pre) > code {
   color: var(--named-sand-0);
-}
-header > a:first-child {
-  font: 700 1.5rem/1 var(--font-mono);
 }
 
 /* the landing page */
@@ -112,6 +82,9 @@ body.landing {
   margin-bottom: 1rem;
   line-height: 1.5;
 }
+.landing code {
+  color: inherit;
+}
 .landing p code {
   padding: 0 .15em .1em;
   background: rgb(0 0 0 / .1);
@@ -151,7 +124,7 @@ body.landing {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  margin-bottom: .5rem;
+  margin: 0 -1.5rem .5rem;
 }
 .badges span {
   margin: .5rem 0;

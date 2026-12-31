@@ -31,7 +31,7 @@
 use http-nu/router [href]
 use http-nu/datastar *
 use http-nu/html [P]
-use files.nu [TOKENS STYLE PAGE NAV SEARCH LIST]
+use files.nu [TOKENS STYLE PAGE NAV HOME SEARCH RESULTS COPY]
 
 # The words of some HTML.
 def text-of []: string -> string {
@@ -169,11 +169,10 @@ export def "docs render" []: record -> record<body: record, headings: table> {
   }
 }
 
-# The pages as a list of links, with the headings of the page that is open.
-def nav [base: string pages: table current: string headings: table]: nothing -> record {
-  let top = $headings | get level | append 7 | math min
-  let sections = $pages | get -o section | uniq | each {|s| {name: $s pages: ($pages | where section? == $s | select path title)} }
-  {__html: ({base: $base sections: $sections current: $current headings: ($headings | where level == $top)} | .mj --inline $NAV)}
+# The pages as a list of links, by section, in one of the templates.
+def list-pages [template: string base: string pages: table current: string = ""]: nothing -> record {
+  let sections = $pages | get -o section | uniq | each {|s| {name: $s pages: ($pages | where section? == $s | select path title description?)} }
+  {__html: ({base: $base sections: $sections current: $current} | .mj --inline $template)}
 }
 
 # A space where one element ends and the next begins, so their words don't run
@@ -210,7 +209,7 @@ def results [base: string pages: table q: string]: nothing -> string {
   if ($q | str trim) == "" { return "" }
   let found = find-in $pages $q | first 20 | insert to {|r| if $r.level == 0 { $r.path } else { $"($r.path)#($r.id)" } }
   if ($found | is-empty) { return (P $"Nothing here has all of: ($q)").__html }
-  {base: $base items: $found} | .mj --inline $LIST
+  {base: $base items: $found} | .mj --inline $RESULTS
 }
 
 # The search box, which needs Datastar.
@@ -225,7 +224,9 @@ def layout [base: string site: record page: record]: nothing -> record {
   let css = $TOKENS + $STYLE + ($site.css? | default "")
   {__html: ($page | merge {
     base: $base name: $site.name links: ($site.links? | default []) css: $css
-    nav: $page.nav.__html search: (do $html $page.search) body: (do $html $page.body)
+    nav: $page.nav.__html search: (do $html $page.search)
+    toc: ($page.headings | where level in [2 3])
+    body: (do $html $page.body | str replace -a '</code></pre>' $"</code>($COPY)</pre>")
   } | .mj --inline $PAGE)}
 }
 
@@ -245,9 +246,9 @@ def layout [base: string site: record page: record]: nothing -> record {
 # - links: a table of label and href, shown in the bar at the top (optional)
 # - css: CSS to add after the built-in stylesheet (optional)
 # - layout: a closure that replaces the built-in HTML (optional). It gets a
-#   record of title, path, description, body, headings, nav, prev, next and
-#   search. path is "" for the list of pages, and null when there is no such
-#   page. search is the search box, and null without --datastar.
+#   record of title, path, description, body, headings, nav and search. path is
+#   "" for the list of pages, and null when there is no such page. search is the
+#   search box, and null without --datastar.
 export def "docs serve" [
   req: record # The request
   site: record # name, pages, and optionally links, css and layout
@@ -259,24 +260,17 @@ export def "docs serve" [
     let q = "" | from datastar-signals {method: "GET" query: $req.query} | get -o docsSearch | default ""
     return (results $base $pages $q | to datastar-patch-elements --selector "#docs-results" --mode inner | to sse)
   }
-  let at = $pages | enumerate | where item.path == $path | get -o 0.index
-  let blank = {title: $site.name path: "" description: "" headings: [] prev: null next: null search: (search-box $base)}
+  let found = $pages | where path == $path | get -o 0
+  let blank = {title: $site.name path: "" description: "" headings: [] search: (search-box $base)}
 
   let page = if $path == "" {
-    $blank | merge {body: {__html: ({base: $base class: "docs-cards" items: ($pages | each {|p| {to: $p.path title: $p.title text: $p.description?} })} | .mj --inline $LIST)}}
-  } else if $at == null {
+    $blank | merge {body: {__html: $'<div class="docs-contents">(list-pages $HOME $base $pages | get __html)</div>'}}
+  } else if $found == null {
     $blank | merge {title: "Not found" path: null body: (P "There is no page here.")}
   } else {
-    let page = $pages | get $at
-    $blank | merge {
-      title: $page.title
-      path: $path
-      description: ($page.description? | default "")
-      prev: (if $at > 0 { $pages | get ($at - 1) | select path title })
-      next: ($pages | get -o ($at + 1) | if $in != null { select path title })
-    } | merge ($page | docs render)
+    $blank | merge {title: $found.title path: $path description: ($found.description? | default "")} | merge ($found | docs render)
   }
-  let page = $page | insert nav (nav $base $pages $path $page.headings)
+  let page = $page | insert nav (list-pages $NAV $base $pages $path)
   let html = if $site.layout? == null { layout $base $site $page } else { do $site.layout $page }
   if $page.path == null {
     $html | metadata set { merge {'http.response': {status: 404}} }

@@ -1,68 +1,83 @@
-/* The layout and look of a docs site. The colours and fonts are Stellar CSS
-   tokens: tokens.css has sample values, and a site's own CSS can set others. */
+/* The layout and look of a docs site, from the cross.stream docs. The colours,
+   fonts and text sizes are Stellar CSS tokens: tokens.css has sample values, and
+   a site's own CSS can set others. */
 * { box-sizing: border-box; }
-html { scroll-padding-top: 4.5rem; }
+:root { --gutter: clamp(1rem, 4vw, 2rem); }
 body {
-  margin: 0; background: var(--neutral-1); color: var(--neutral-12);
-  font: 1rem/1.6 var(--font-sans);
-  display: grid; grid-template: auto 1fr / 17rem minmax(0, 1fr);
+  margin: 0; height: 100dvh; display: flex; flex-direction: column;
+  background: var(--neutral-1); color: var(--neutral-12);
+  font: var(--font-size-0)/1.6 var(--font-sans);
 }
-a { color: var(--primary-8); }
-header {
-  grid-column: 1 / -1; position: sticky; top: 0; z-index: 1;
-  display: flex; align-items: center; gap: 1rem; padding: .6rem 1.5rem;
-  background: var(--neutral-1); border-bottom: 1px solid var(--neutral-4);
+h1, h2, h3, h4, h5, h6 { font-size: var(--font-size-0); font-weight: 600; line-height: 1.3; margin: 2rem 0 1rem; }
+h1 { font-size: var(--font-size-4); margin: 0 0 1.5rem; }
+h2 { font-size: var(--font-size-2); margin-top: 3rem; padding-bottom: .5rem; border-bottom: 1px solid var(--neutral-4); }
+:is(h2, h3, h4, h5, h6) > a[href^="#"] { color: inherit; text-decoration: none; }
+p, ul, ol, table, blockquote, pre { margin: 0 0 1rem; }
+li + li { margin-top: .25rem; }
+a { color: var(--primary-8); text-underline-offset: 3px; }
+small { font-size: inherit; color: var(--neutral-7); }
+img, video { max-width: 100%; height: auto; }
+code { font: 1em var(--font-mono); color: var(--primary-8); }
+pre {
+  display: flex; font: var(--font-size-0)/1.7 var(--font-mono);
+  background: var(--code-bg); color: var(--code-fg);
+  border: 1px solid var(--neutral-4); border-radius: 8px;
 }
-header > a { color: inherit; text-decoration: none; }
-header > a:first-child { font-weight: 700; }
-header button { display: none; }
-#docs-search { position: relative; margin-left: auto; }
+/* The code scrolls, and the copy button sits beside it. */
+pre > code { flex: 1; padding: 1rem 1.5rem; overflow-x: auto; font: inherit; color: inherit; }
+.docs-copy { align-self: start; padding: 1rem 1.5rem 0 .5rem; border: 0; background: none; color: inherit; opacity: .7; line-height: inherit; cursor: pointer; }
+.docs-copy:hover { opacity: 1; }
+.docs-copy:not([data-copied]) > svg + svg, .docs-copy[data-copied] > svg:first-child { display: none; }
+table { display: block; overflow-x: auto; border-collapse: collapse; }
+th, td { padding: .25rem 1rem; border: 1px solid var(--neutral-4); text-align: left; vertical-align: top; }
+th, tbody tr:nth-child(even) { background: var(--neutral-3); }
+blockquote { padding: 1rem 1.5rem; background: var(--neutral-3); border: 1px solid var(--neutral-4); border-radius: 8px; }
+blockquote > :last-child { margin-bottom: 0; }
+
+/* The header and the page have the same columns, so that they line up. */
+header, #docs-page { display: grid; grid-template-columns: 16rem minmax(0, 1fr); }
+header { border-bottom: 1px solid var(--neutral-4); font-family: var(--font-mono); }
+header > div { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 1.5rem; padding: 1rem var(--gutter); }
+header a { color: var(--neutral-7); text-decoration: none; }
+header a:hover { color: var(--primary-8); }
+header span { color: var(--neutral-7); white-space: nowrap; }
+header span > a:first-child { color: var(--neutral-12); font-size: var(--font-size-2); }
+header nav { display: flex; gap: 1.5rem; margin-left: auto; }
+
+#docs-page { flex: 1; min-height: 0; overflow-y: auto; container-type: size; align-content: start; scroll-padding-top: 1.5rem; outline: 0; }
+#docs-nav, #docs-toc { position: sticky; top: 0; align-self: start; max-height: 100cqh; overflow-y: auto; }
+#docs-nav { min-height: 100cqh; padding: 1.5rem 1.5rem 3rem var(--gutter); border-right: 1px solid var(--neutral-4); }
+:is(#docs-nav, #docs-toc) h2 { font: var(--font-size-0)/1.3 var(--font-mono); color: var(--neutral-7); text-transform: lowercase; border: 0; padding: 0; margin: 1.5rem 0 .5rem; }
+:is(#docs-nav, #docs-toc) h2:first-child { margin-top: 0; }
+:is(#docs-nav, #docs-toc, #docs-results) ul { list-style: none; margin: 0; padding: 0; }
+:is(#docs-nav, #docs-results) li { margin: 0; }
+#docs-nav a { display: block; margin-left: -.5rem; padding: .25rem .5rem; border-radius: 4px; color: inherit; text-decoration: none; }
+#docs-nav a:hover { color: var(--primary-8); }
+#docs-nav a[aria-current] { color: var(--primary-8); background: var(--neutral-3); }
+#docs-toc { display: none; }
+main { padding: 2rem var(--gutter) 5rem; overflow-wrap: break-word; }
+
+/* The list of pages has no sidebar. */
+.docs-home { grid-column: 1 / -1; }
+.docs-home h2 { margin-top: 0; }
+.docs-contents { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); gap: 2rem 5rem; }
+.docs-contents ul { list-style: none; padding: 0; }
+.docs-contents small { display: block; }
+
+search { position: relative; flex: 0 1 18rem; min-width: 0; }
+search input { width: 100%; padding: .25rem 1rem; font: inherit; color: inherit; background: var(--neutral-3); border: 1px solid var(--neutral-4); border-radius: 4px; }
+search input:focus { outline: none; border-color: var(--primary-8); }
 #docs-results {
-  position: absolute; top: calc(100% + .5rem); right: 0; width: min(32rem, 90vw);
-  max-height: 70vh; overflow: auto; padding: .5rem; background: var(--neutral-1);
-  border: 1px solid var(--neutral-4); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .25);
+  position: absolute; z-index: 1; top: 100%; left: 0; width: min(32rem, 90vw); max-height: 70vh; overflow-y: auto;
+  margin-top: .5rem; padding: .5rem; font-family: var(--font-sans);
+  background: var(--neutral-1); border: 1px solid var(--neutral-4); border-radius: 8px; box-shadow: 0 1rem 2rem rgb(0 0 0 / .25);
 }
 #docs-results:empty { display: none; }
-#docs-results ul { list-style: none; margin: 0; padding: 0; }
-#docs-results p { margin: .25rem .5rem; }
-#docs-results a { display: flex; flex-direction: column; padding: .4rem .6rem; border-radius: 6px; color: inherit; text-decoration: none; }
+#docs-results a { display: block; padding: .5rem 1rem; border-radius: 4px; }
 #docs-results a:is(:hover, :focus) { background: var(--neutral-3); }
-input, button {
-  font: inherit; color: inherit; background: var(--neutral-3);
-  border: 1px solid var(--neutral-4); border-radius: 6px; padding: .25rem .6rem;
-}
-#docs-nav {
-  display: block; position: sticky; top: 3.4rem; align-self: start;
-  width: auto; height: auto; max-height: calc(100vh - 3.4rem); overflow: auto;
-  margin: 0; padding: 1.25rem 1.5rem; border: 0; background: none; color: inherit;
-}
-#docs-nav ul { list-style: none; margin: 0; padding: 0; }
-#docs-nav ul ul { padding-left: 1rem; font-size: .9rem; }
-#docs-nav a { display: block; padding: .2rem 0; color: var(--neutral-7); text-decoration: none; }
-#docs-nav a:hover, #docs-nav a[aria-current] { color: var(--neutral-12); }
-#docs-nav a[aria-current] { font-weight: 600; }
-.docs-section { margin: 1.25rem 0 .25rem; font-weight: 600; }
-.docs-section:first-child { margin-top: 0; }
-main { max-width: 52rem; padding: 1.25rem 1.5rem 4rem; overflow-wrap: break-word; }
-:is(h1, h2, h3, h4, h5, h6) { line-height: 1.25; margin: 2rem 0 .75rem; }
-h1 { margin-top: 0; }
-:is(h2, h3, h4, h5, h6) > a[href^="#"] { color: inherit; text-decoration: none; }
-code { font: .875em/1.5 var(--font-mono); background: var(--neutral-3); border-radius: 4px; padding: .15em .35em; }
-pre { overflow: auto; background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--neutral-4); border-radius: 8px; padding: .9rem 1rem; }
-pre code { background: none; padding: 0; }
-table { display: block; overflow: auto; border-collapse: collapse; }
-th, td { border: 1px solid var(--neutral-4); padding: .35rem .7rem; text-align: left; }
-blockquote { margin: 1rem 0; padding: 0 1rem; border-left: 3px solid var(--neutral-4); color: var(--neutral-7); }
-img, video { max-width: 100%; }
-small { color: var(--neutral-7); }
-.docs-cards { list-style: none; padding: 0; display: grid; gap: .75rem; }
-.docs-cards a, .docs-pager a {
-  display: flex; flex-direction: column; padding: .7rem 1rem;
-  border: 1px solid var(--neutral-4); border-radius: 8px; color: inherit; text-decoration: none;
-}
-.docs-cards a:hover, .docs-pager a:hover { border-color: var(--primary-8); }
-.docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin-top: 3rem; }
-.docs-pager a[rel="next"] { text-align: right; }
+#docs-results strong { font-weight: 400; color: var(--primary-8); }
+#docs-results small { display: block; }
+#docs-results p { margin: .5rem 1rem; }
 
 /* the classes that http-nu's highlighter gives code */
 .comment, .punctuation.definition.comment { color: var(--code-comment); }
@@ -72,18 +87,26 @@ small { color: var(--neutral-7); }
 .entity.name, .support, .meta.function-call, .variable.function { color: var(--code-name); }
 .punctuation, .variable.parameter { color: var(--code-fg); }
 
-@media (max-width: 50rem) {
-  body { display: block; }
-  header { flex-wrap: wrap; }
-  header button { display: block; }
-  #docs-search { order: 1; flex-basis: 100%; }
-  #docs-results { left: 0; width: auto; }
-  header input { width: 100%; }
-  html { scroll-padding-top: 7.5rem; }
-  #docs-nav { display: none; }
-  #docs-nav:popover-open {
-    display: block; position: fixed; inset: 0 auto 0 0; align-self: stretch; width: 19rem; max-width: 85vw;
-    max-height: none; background: var(--neutral-1); border-right: 1px solid var(--neutral-4);
-  }
-  #docs-nav::backdrop { background: rgb(0 0 0 / .4); }
+/* A wide window has the page's headings on the right. Their column stays on a
+   page without them, so that the sidebar doesn't move between pages. */
+@media (min-width: 1300px) {
+  header, #docs-page { grid-template-columns: 1fr 16rem minmax(0, 58rem) 15rem 1fr; }
+  header > div, .docs-home { grid-column: 2 / 5; }
+  #docs-nav { grid-column: 2; }
+  main { grid-column: 3; }
+  #docs-toc { display: block; grid-column: 4; padding: 2rem var(--gutter) 3rem 1rem; text-align: right; }
+  #docs-toc a { color: inherit; text-decoration: none; }
+  #docs-toc a:hover { color: var(--primary-8); }
+  #docs-toc .l3 { padding-right: 1rem; }
+}
+
+/* A phone has one column, which all scrolls, with the sidebar at the end. */
+@media (max-width: 760px) {
+  body { display: block; height: auto; }
+  header > div { flex-wrap: wrap; gap: .5rem 1.5rem; }
+  search { order: 1; flex: 1 1 100%; }
+  #docs-page { display: flex; flex-direction: column; overflow: visible; container-type: normal; }
+  #docs-nav { order: 1; align-self: stretch; position: static; min-height: 0; max-height: none; border: 0; border-top: 1px solid var(--neutral-4); }
+  main { padding-top: 1.5rem; }
+  pre { margin-inline: -1rem; border-inline: 0; border-radius: 0; }
 }

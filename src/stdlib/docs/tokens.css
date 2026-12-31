@@ -16,6 +16,9 @@
   --code-name: light-dark(#4a5b7b, #becff5);
   --code-number: light-dark(#595b5b, #cecfcf);
   --code-string: light-dark(#834d2f, #ffc1a2);
-  --font-sans: system-ui, sans-serif;
-  --font-mono: ui-monospace, monospace;
+  --font-size-0: 1rem;
+  --font-size-2: clamp(1.265625rem, 1.215804rem + .249107vw, 1.44rem);
+  --font-size-4: clamp(1.601807rem, 1.467009rem + .673991vw, 2.0736rem);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }

@@ -112,18 +112,25 @@ let ask = {|path, query| docs serve {path: $path mount_prefix: "/docs" query: ($
 let has = {|html, want| assert ($html.__html | str replace -a "&#x2f;" "/" | str contains $want) $"missing ($want)" }
 
 let index = do $ask "/" null
-do $has $index '<a href="/docs/install"><strong>Install</strong><small>Get &lt;it&gt;</small></a>'
-do $has $index '<p class="docs-section">Guides</p>'
+do $has $index '<a href="/docs/install">Install</a> <small>Get &lt;it&gt;</small>'
+do $has $index '<section><h2>Guides</h2>'
+do $has $index '<a href="/">Tool</a> / <a href="/docs/">docs</a>'
+assert not ($index.__html | str contains 'id="docs-nav"')
 do $has $index '<a href="https://github.com/me/tool">GitHub</a>'
 do $has $index '<title>Tool</title>'
 
 let page = do $ask "/guides/tls" null
 do $has $page '<title>TLS - Tool</title>'
-do $has $page '<a href="/docs/guides/tls" aria-current="page">TLS</a><ul><li><a href="#rust-too"><code>Rust</code> too</a></li></ul>'
+do $has $page '<h2>Guides</h2><ul><li><a href="/docs/guides/tls" aria-current="page">TLS</a></li>'
 do $has $page '<h2 id="rust-too">'
-do $has $page '<a href="/docs/install" rel="prev">'
-do $has $page '<a href="/docs/guides/logs" rel="next">'
+assert not ($page.__html | str contains 'id="docs-toc"') "one heading needs no list of them"
 assert equal ($page | metadata | get -o "http.response") null
+
+# a page with more than one heading lists them, and a block of code can be copied
+let long = {path: "/" mount_prefix: null query: {}} | merge {path: "/a"}
+let long = docs serve $long {name: "Tool" pages: [{path: "a" title: "A" body: "## `One` [x](y)\n\n### Two\n\n#### Deeper\n\n```sh\nls\n```\n"}]}
+do $has $long '<ul><li class="l2"><a href="#one-x"><code>One</code> x</a></li><li class="l3"><a href="#two">Two</a></li></ul>'
+assert equal ($long.__html | parse -r '(</code><button type="button" class="docs-copy")' | length) 1
 
 # search answers as Datastar asks: the part of a page that has every word,
 # titles first
@@ -147,7 +154,7 @@ do $has $gone '<h1>Not found</h1>'
 assert equal (do $ask "/nope" null | metadata | get "http.response".status) 404
 
 # a site's own layout draws the page in place of the built-in one
-let own = $site | merge {layout: {|p| {__html: $"($p.path)|($p.title)|($p.prev?.path?)|($p.next?.path?)|($p.headings.id | str join ',')"} }}
-assert equal (docs serve {path: "/guides/tls"} $own).__html "guides/tls|TLS|install|guides/logs|rust-too"
+let own = $site | merge {layout: {|p| {__html: $"($p.path)|($p.title)|($p.headings.id | str join ',')"} }}
+assert equal (docs serve {path: "/guides/tls"} $own).__html "guides/tls|TLS|rust-too"
 
 print "tests/test_docs.nu: all assertions passed"

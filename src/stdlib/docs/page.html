@@ -11,24 +11,32 @@
 </head>
 <body>
   <header>
-    <a href="{{ base }}">{{ name }}</a>
-    <button type="button" popovertarget="docs-nav">Pages</button>
-    {{ search | safe }}
-    {%- for link in links %}
-    <a href="{{ link.href }}">{{ link.label }}</a>
-    {%- endfor %}
+    <div>
+      <!-- a site under a prefix, such as /docs, belongs to the site at / -->
+      <span>{% if base == "/" %}<a href="/">{{ name }}</a>{% else %}<a href="/">{{ name }}</a> / <a href="{{ base }}">{{ base | trim("/") }}</a>{% endif %}</span>
+      {{ search | safe }}
+      <nav>
+        {%- for link in links %}
+        <a href="{{ link.href }}">{{ link.label }}</a>
+        {%- endfor %}
+      </nav>
+    </div>
   </header>
-  <!-- on a phone this is a menu, which closes once a link in it is followed -->
-  <nav id="docs-nav" popover="auto" aria-label="Pages" onclick="event.target.closest('a') && this.hidePopover()">
-    {{- nav | safe -}}
-  </nav>
-  <main>
-    <h1>{{ title }}</h1>
-    {{ body | safe }}
-    <nav class="docs-pager" aria-label="Previous and next">
-      {% if prev %}<a href="{{ base }}{{ prev.path }}" rel="prev"><small>Previous</small>{{ prev.title }}</a>{% else %}<span></span>{% endif %}
-      {% if next %}<a href="{{ base }}{{ next.path }}" rel="next"><small>Next</small>{{ next.title }}</a>{% endif %}
+  <!-- this scrolls, and the header above it stays -->
+  <div id="docs-page" tabindex="-1">
+    {% if path != "" %}<nav id="docs-nav" aria-label="Pages">{{ nav | safe }}</nav>{% endif %}
+    <main{% if path == "" %} class="docs-home"{% endif %}>
+      <h1>{{ title }}</h1>
+      {{ body | safe }}
+    </main>
+    {%- if toc | length > 1 %}
+    <nav id="docs-toc" aria-label="On this page">
+      <h2>on this page</h2>
+      <ul>{% for h in toc %}<li class="l{{ h.level }}"><a href="#{{ h.id }}">{{ h.html | safe }}</a></li>{% endfor %}</ul>
     </nav>
-  </main>
+    {%- endif %}
+  </div>
+  <!-- so that the arrow keys, Space and Page Down scroll the page -->
+  <script>document.getElementById("docs-page").focus({preventScroll: true})</script>
 </body>
 </html>

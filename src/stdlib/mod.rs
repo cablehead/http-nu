@@ -23,10 +23,14 @@ const DOCS_FILES: &str = concat!(
     include_str!("docs/page.html"),
     "'####\nexport const NAV = r####'",
     include_str!("docs/nav.html"),
+    "'####\nexport const HOME = r####'",
+    include_str!("docs/home.html"),
     "'####\nexport const SEARCH = r####'",
     include_str!("docs/search.html"),
-    "'####\nexport const LIST = r####'",
-    include_str!("docs/list.html"),
+    "'####\nexport const RESULTS = r####'",
+    include_str!("docs/results.html"),
+    "'####\nexport const COPY = r####'",
+    include_str!("docs/copy.html"),
     "'####\n"
 );
 

@@ -1465,9 +1465,9 @@ let pages = [
 ]
 ```
 
-Either way, `/docs` is a list of the pages. Each page has a sidebar, and links
-to the pages before and after it. Run http-nu with `--datastar` to add a search
-box.
+Either way, `/docs` is a list of the pages. Each page has a sidebar, a list of
+its own headings when the window is wide, and a copy button on each block of
+code. Run http-nu with `--datastar` to add a search box.
 
 A page can have these fields:
 
@@ -1478,7 +1478,7 @@ A page can have these fields:
 - `section`: the sidebar heading to list it under. Optional.
 - `description`: a line shown under its title in the list of pages. Optional.
 
-The colours and fonts are [Stellar CSS](https://data-star.dev/pro) tokens, with
+The colours, fonts and text sizes are [Stellar CSS](https://data-star.dev/pro) tokens, with
 sample values in [tokens.css](src/stdlib/docs/tokens.css). To set your own, add
 `css` to the site's record. It goes after the built-in stylesheet, so it can
 change the layout too:
@@ -1490,11 +1490,11 @@ docs serve $req {name: "Tool" pages: $pages css: (open --raw site.css)}
 ```css
 :root {
   --neutral-1: #0077b6; /* the page */
-  --neutral-3: #2b7fc7; /* raised parts, such as the search box */
+  --neutral-3: #2b7fc7; /* raised parts, such as the page you're on in the sidebar */
   --neutral-4: #4587d8; /* lines */
   --neutral-7: #fff; /* quieter text */
   --neutral-12: #fff; /* text */
-  --primary-8: #fff; /* links */
+  --primary-8: #fff; /* links, and code in a sentence */
 }
 ```
 
@@ -1523,8 +1523,8 @@ docs serve [
 ]: any -> any
 # links:  table<label, href>, shown in the bar at the top
 # layout: {|p| ...}, where p is {title, path, description, body, headings, nav,
-#         prev, next, search}. path is "" for the list of pages, and null when
-#         there is no such page. search is null without --datastar.
+#         search}. path is "" for the list of pages, and null when there is no
+#         such page. search is null without --datastar.
 
 docs split [
   --level: int                # The heading level that starts a page. Default: 2
