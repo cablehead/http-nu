@@ -74,11 +74,8 @@ header > a:first-child {
   margin-right: auto;
   color: var(--named-sand-0);
 }
-display: block;
-text-align: center;
-overflow-x: clip;
-}
 .tagline {
+  text-align: center;
   max-width: 42rem;
   margin: 0 auto;
   padding: 1rem 1.5rem 0.5rem;
