@@ -195,14 +195,8 @@ pub fn compress_stream(rx: mpsc::Receiver<Vec<u8>>) -> BoxBody<Bytes, BoxError> 
 }
 
 /// Compress an entire body eagerly.
-pub fn compress_full(data: &[u8]) -> Result<Vec<u8>, std::io::Error> {
-    let mut output = Vec::new();
-    let params = BrotliEncoderParams {
-        quality: BROTLI_QUALITY,
-        ..Default::default()
-    };
-    brotli::BrotliCompress(&mut &*data, &mut output, &params)?;
-    Ok(output)
+pub fn compress_full(data: &[u8]) -> Result<Bytes, BoxError> {
+    BrotliStream::new(()).encode(data, BrotliEncoderOperation::BROTLI_OPERATION_FINISH)
 }
 
 #[cfg(test)]

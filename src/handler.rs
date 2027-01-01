@@ -498,8 +498,7 @@ async fn build_normal_response(
             .boxed(),
         ResponseTransport::Full(bytes) => {
             if use_brotli {
-                let compressed = compression::compress_full(&bytes)?;
-                Full::new(Bytes::from(compressed))
+                Full::new(compression::compress_full(&bytes)?)
                     .map_err(|never| match never {})
                     .boxed()
             } else {

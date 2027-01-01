@@ -860,6 +860,16 @@ async fn test_static_ranges() {
     // The whole file, streamed
     let (_, _, body) = ask(&engine, "GET", "/big.bin", &[]).await;
     assert_eq!(body, big);
+
+    // A small file, which is in memory
+    let css = std::fs::read(tmp.path().join("static/site.css")).unwrap();
+    let (status, h, body) = ask(&engine, "GET", "/site.css", &[("range", "bytes=1-3")]).await;
+    assert_eq!((status, header(&h, "content-length")), (206, "3"));
+    assert_eq!(body, css[1..4]);
+    let (_, h, body) = ask(&engine, "GET", "/site.css", &[("range", "bytes=0-0,2-2")]).await;
+    assert_eq!(header(&h, "content-length"), body.len().to_string());
+    let body = String::from_utf8_lossy(&body);
+    assert!(body.contains(&format!("content-range: bytes 2-2/{}", css.len())));
 }
 
 #[tokio::test]
