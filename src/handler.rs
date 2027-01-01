@@ -403,7 +403,7 @@ async fn build_normal_response(
     use_brotli: bool,
     guard: RequestGuard,
     start_time: Instant,
-    sse_cancel_token: CancellationToken,
+    sse_cancel_token: Arc<CancellationToken>,
 ) -> HTTPResult {
     let request_id = guard.request_id();
     let (inferred_content_type, http_meta, body) = pipeline_result;
@@ -523,7 +523,7 @@ async fn build_normal_response(
                 // retries.
                 let inner: Pin<Box<dyn Stream<Item = Result<Vec<u8>, BoxError>> + Send + Sync>> =
                     Box::pin(futures_util::stream::try_unfold(
-                        (ReceiverStream::new(rx), sse_cancel_token),
+                        (ReceiverStream::new(rx), (*sse_cancel_token).clone()),
                         |(mut data_rx, token)| async move {
                             tokio::select! {
                                 biased;
