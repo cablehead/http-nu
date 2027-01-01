@@ -1,9 +1,9 @@
 #!/usr/bin/env nu
 
 # Times the same pages on each server given, in turns, on this machine. A
-# server is an http-nu binary, or flask, which gunicorn runs.
+# server is an http-nu binary, go, or flask, which gunicorn runs.
 #
-#   nu benchmarks/run.nu target/release/http-nu flask
+#   nu benchmarks/run.nu target/release/http-nu go flask
 #   nu benchmarks/run.nu ../main/target/release/http-nu target/release/http-nu
 
 const HERE = path self | path dirname
@@ -20,7 +20,7 @@ const PAGES = [
 ]
 
 def main [
-  ...servers: string # http-nu binaries, and flask
+  ...servers: string # http-nu binaries, go and flask
   --connections (-c): int = 50
   --time (-t): duration = 3sec # for each page, each round
   --rounds (-r): int = 3 # the result is the median round
@@ -43,10 +43,13 @@ def main [
 }
 
 def start [server: string, port: int, files: string]: nothing -> record {
-  let command = if $server == flask {
+  let address = $"127.0.0.1:($port)"
+  let command = match $server {
     # a worker for each core, with threads enough for the live updates
-    [gunicorn --chdir $HERE --workers (sys cpu | length) --threads 50 --bind $"127.0.0.1:($port)" "app:app"]
-  } else { [($server | path expand) $"127.0.0.1:($port)" ($HERE | path join serve.nu)] }
+    flask => [gunicorn --chdir $HERE --workers (sys cpu | length) --threads 50 --bind $address "app:app"]
+    go => { go build -o $"($files)/go-server" ($HERE | path join server.go); [$"($files)/go-server" $address] }
+    _ => [($server | path expand) $address ($HERE | path join serve.nu)]
+  }
   let job = job spawn { with-env {BENCH_FILES: $files} { ^($command | first) ...($command | skip 1) o+e> $"($files)/($port).log" } }
   {server: $server port: $port job: $job log: $"($files)/($port).log"}
 }

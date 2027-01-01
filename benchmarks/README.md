@@ -1,17 +1,19 @@
 # Benchmark
 
 `run.nu` times the same pages on each server given, on one machine: an http-nu
-binary, another http-nu to compare it with, or Flask.
+binary, another http-nu to compare it with, Go or Flask.
 
 ```bash
-nu benchmarks/run.nu target/release/http-nu flask
+nu benchmarks/run.nu target/release/http-nu go flask
 nu benchmarks/run.nu ../main/target/release/http-nu target/release/http-nu
 ```
 
-It needs [`oha`](https://github.com/hatoo/oha), and for Flask
-`pip install flask gunicorn`. The pages for http-nu are in `serve.nu`, and
-Flask's in `app.py`. Both draw the table from `table.html`. Before it times
-anything, `run.nu` checks that every server gives the same answers.
+It needs [`oha`](https://github.com/hatoo/oha), [Go](https://go.dev) for `go`,
+and `pip install flask gunicorn` for `flask`. The pages for http-nu are in
+`serve.nu`, Go's in `server.go`, and Flask's in `app.py`. Go's use only its
+standard library. http-nu and Flask draw the table from `table.html`, and Go
+from the same template in its own syntax. Before it times anything, `run.nu`
+checks that every server gives the same answers.
 
 | page          | what each request does                                          |
 | ------------- | --------------------------------------------------------------- |
