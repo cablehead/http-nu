@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::pin::Pin;
 use std::sync::OnceLock;
 use std::task::{Context, Poll};
@@ -589,6 +589,9 @@ const FIXED_WIDTH: usize = 65;
 /// Width to lay a line out for. Read per line so a resize takes effect at
 /// the next request. Off a tty there is nothing to wrap, so the floor applies.
 fn line_width() -> usize {
+    if !io::stdout().is_terminal() {
+        return MIN_LINE_WIDTH;
+    }
     terminal::size()
         .map(|(c, _)| c as usize)
         .unwrap_or(MIN_LINE_WIDTH)
