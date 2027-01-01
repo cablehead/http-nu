@@ -6,7 +6,10 @@
   <meta name="description" content="{{ description }}">
   <title>{{ title }}{% if title != name %} - {{ name }}{% endif %}</title>
   <!-- Stellar CSS keeps its dark values under :root.dark -->
-  <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
+  <script>
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    (dark.onchange = () => document.documentElement.classList.toggle("dark", dark.matches))();
+  </script>
   <style>{{ css | safe }}</style>
 </head>
 <body>

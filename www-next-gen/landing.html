@@ -11,7 +11,10 @@
     <meta name="twitter:card" content="summary_large_image">
     <title>http-nu</title>
     <link rel="icon" type="image/png" href="/assets/ellie.png">
-    <script>document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)</script>
+    <script>
+      const dark = matchMedia("(prefers-color-scheme: dark)");
+      (dark.onchange = () => document.documentElement.classList.toggle("dark", dark.matches))();
+    </script>
     <link rel="stylesheet" href="/assets/stellar.css">
     <link rel="stylesheet" href="/assets/syntax.css">
     <link rel="stylesheet" href="/assets/site.css">
