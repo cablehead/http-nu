@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::pin::Pin;
 use std::sync::OnceLock;
 use std::task::{Context, Poll};
@@ -531,15 +531,31 @@ fn truncate_middle(s: &str, max_len: usize) -> String {
 
 struct ActiveZone {
     stdout: io::Stdout,
+    is_terminal: bool,
     line_count: usize,
 }
 
 impl ActiveZone {
     fn new() -> Self {
+        let stdout = io::stdout();
         Self {
-            stdout: io::stdout(),
+            is_terminal: stdout.is_terminal(),
+            stdout,
             line_count: 0,
         }
+    }
+
+    /// Width to lay a line out for. Read per line so a resize takes effect at
+    /// the next request. Off a tty there is nothing to wrap, so the floor
+    /// applies.
+    fn line_width(&self) -> usize {
+        if !self.is_terminal {
+            return MIN_LINE_WIDTH;
+        }
+        terminal::size()
+            .map(|(c, _)| c as usize)
+            .unwrap_or(MIN_LINE_WIDTH)
+            .max(MIN_LINE_WIDTH)
     }
 
     /// Clear the active zone and move cursor back to start
@@ -567,7 +583,7 @@ impl ActiveZone {
         if !active_ids.is_empty() {
             println!("· · ·  ✈ in flight  · · ·");
             self.line_count += 1;
-            let width = line_width();
+            let width = self.line_width();
             for id in active_ids {
                 if let Some(state) = requests.get(id) {
                     let line = format_active_line(state, width);
@@ -585,15 +601,6 @@ impl ActiveZone {
 const MIN_LINE_WIDTH: usize = 96;
 /// Every column of a completed line except the path, separators included.
 const FIXED_WIDTH: usize = 65;
-
-/// Width to lay a line out for. Read per line so a resize takes effect at
-/// the next request. Off a tty there is nothing to wrap, so the floor applies.
-fn line_width() -> usize {
-    terminal::size()
-        .map(|(c, _)| c as usize)
-        .unwrap_or(MIN_LINE_WIDTH)
-        .max(MIN_LINE_WIDTH)
-}
 
 fn format_active_line(state: &RequestState, width: usize) -> String {
     let timestamp = Local::now().format("%H:%M:%S%.3f");
@@ -816,7 +823,8 @@ pub fn run_human_handler(rx: broadcast::Receiver<Event>) -> std::thread::JoinHan
                     let id = request_id.to_string();
                     if let Some(state) = requests.remove(&id) {
                         active_ids.retain(|x| x != &id);
-                        let line = format_complete_line(&state, duration_ms, bytes, line_width());
+                        let line =
+                            format_complete_line(&state, duration_ms, bytes, zone.line_width());
                         zone.print_permanent(&line);
                         zone.redraw(&active_ids, &requests);
                     }
