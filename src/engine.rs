@@ -49,8 +49,9 @@ pub struct Engine {
     pub closure: Option<Closure>,
     /// Local in-process pub/sub bus for ephemeral UI events
     pub bus: Arc<Bus>,
-    /// Cancellation token for SSE streams
-    pub sse_cancel_token: CancellationToken,
+    /// Cancellation token for SSE streams. Every request holds the Arc, and only
+    /// an SSE stream clones the token, as that takes a lock all clones share.
+    pub sse_cancel_token: Arc<CancellationToken>,
 }
 
 impl Engine {
@@ -82,7 +83,7 @@ impl Engine {
             state: engine_state,
             closure: None,
             bus: Arc::new(Bus::new(64)),
-            sse_cancel_token: CancellationToken::new(),
+            sse_cancel_token: Arc::new(CancellationToken::new()),
         })
     }
 
@@ -427,7 +428,7 @@ pub fn off_runtime<R>(f: impl FnOnce() -> R) -> R {
 pub fn script_to_engine(base: &Engine, script: &str, file: Option<&Path>) -> Option<Engine> {
     let mut engine = base.clone();
     // Fresh cancellation token for this engine instance
-    engine.sse_cancel_token = CancellationToken::new();
+    engine.sse_cancel_token = Arc::new(CancellationToken::new());
 
     if let Err(e) = off_runtime(|| engine.parse_closure(script, file)) {
         log_error(&nu_utils::strip_ansi_string_likely(e.to_string()));
