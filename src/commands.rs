@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::Path;
 use tokio::sync::oneshot;
 
 use minijinja::{path_loader, AutoEscape, Environment};
@@ -177,14 +177,18 @@ impl Command for StaticCommand {
 
         let fallback: Option<String> = call.get_flag(engine_state, stack, "fallback")?;
 
+        let found = crate::static_files::find(Path::new(&root), &path, fallback.as_deref())
+            .map_err(|err| {
+                ShellError::Generic(GenericError::new(
+                    "Failed to read static file",
+                    err.to_string(),
+                    call.head,
+                ))
+            })?;
         let response = Response {
             status: 200,
             headers: HashMap::new(),
-            body_type: ResponseBodyType::Static {
-                root: PathBuf::from(root),
-                path,
-                fallback,
-            },
+            body_type: ResponseBodyType::Static { path, found },
         };
 
         RESPONSE_TX.with(|tx| -> Result<_, ShellError> {

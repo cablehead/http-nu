@@ -232,13 +232,8 @@ where
             )
             .await
         }
-        Some(ResponseBodyType::Static {
-            root,
-            path,
-            fallback,
-        }) => {
-            let res =
-                crate::static_files::serve_path(&parts, root, path, fallback.as_deref()).await?;
+        Some(ResponseBodyType::Static { path, found }) => {
+            let res = crate::static_files::serve(&parts, path, found.clone()).await?;
             Ok(logged(res, request_id, start_time, guard))
         }
         Some(ResponseBodyType::ReverseProxy {
