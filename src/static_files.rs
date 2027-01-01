@@ -8,7 +8,7 @@
 //! on the disk. A file of one chunk or less is read there, once, to hash and
 //! to send. A bigger one is hashed there and streamed a chunk at a time.
 
-use std::fs::File;
+use std::fs::{File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf};
@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use http_body_util::{combinators::BoxBody, BodyExt, Empty, StreamBody};
+use http_body_util::{combinators::BoxBody, BodyExt, Empty, Full, StreamBody};
 use hyper::body::Frame;
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, StatusCode};
@@ -73,10 +73,14 @@ pub enum Found {
 /// Find the file for a request path under root, or else the fallback, and
 /// read it for its hash. This waits on the disk.
 pub fn find(root: &Path, path: &str, fallback: Option<&str>) -> std::io::Result<Found> {
-    if !path.is_empty() && !path.ends_with('/') && resolve(root, path).is_some_and(|p| p.is_dir()) {
+    let named = look(root, path);
+    if !path.is_empty() && !path.ends_with('/') && named.as_ref().is_some_and(|(_, m)| m.is_dir()) {
         return Ok(Found::Directory);
     }
-    let Some(path) = locate(root, path).or_else(|| fallback.and_then(|f| locate(root, f))) else {
+    let Some(path) = named
+        .and_then(file_of)
+        .or_else(|| fallback.and_then(|f| locate(root, f)))
+    else {
         return Ok(Found::Nothing);
     };
     let mut file = File::open(&path)?;
@@ -141,14 +145,27 @@ fn resolve(root: &Path, path: &str) -> Option<PathBuf> {
     Some(file)
 }
 
-/// The file `.static` serves for a request path under root: a directory
-/// gives its index.html. None when there is no such file.
-pub fn locate(root: &Path, path: &str) -> Option<PathBuf> {
-    let mut file = resolve(root, path)?;
-    if file.is_dir() {
-        file.push("index.html");
+/// Where a request path leads under root, and what the disk has there.
+fn look(root: &Path, path: &str) -> Option<(PathBuf, Metadata)> {
+    let at = resolve(root, path)?;
+    let meta = at.metadata().ok()?;
+    Some((at, meta))
+}
+
+/// The file `.static` serves for what `look` found: a directory gives its
+/// index.html.
+fn file_of((mut at, mut meta): (PathBuf, Metadata)) -> Option<PathBuf> {
+    if meta.is_dir() {
+        at.push("index.html");
+        meta = at.metadata().ok()?;
     }
-    file.is_file().then_some(file)
+    meta.is_file().then_some(at)
+}
+
+/// The file `.static` serves for a request path under root. None when there
+/// is no such file.
+fn locate(root: &Path, path: &str) -> Option<PathBuf> {
+    look(root, path).and_then(file_of)
 }
 
 /// The version `.static-href` adds to a path as `?v=`: the first 8 hex
@@ -355,16 +372,22 @@ pub async fn respond(
     let mut res = if req.method == Method::HEAD {
         bare(status)
     } else {
-        // A file to compress goes through the brotli stream; embedded
-        // bytes already have their brotli form.
-        let compress = brotli && !matches!(asset.source, Source::Embedded { .. });
-        let rx = send(asset.source, pieces);
-        let body = if compress {
-            compression::compress_stream(rx)
-        } else {
-            BodyExt::boxed(StreamBody::new(
-                ReceiverStream::new(rx).map(|chunk| Ok(Frame::data(Bytes::from(chunk)))),
-            ))
+        let body = match asset.source {
+            Source::File(file) => {
+                let (tx, rx) = mpsc::channel(8);
+                tokio::spawn(send_file(file, pieces, tx));
+                if brotli {
+                    compression::compress_stream(rx)
+                } else {
+                    BodyExt::boxed(StreamBody::new(
+                        ReceiverStream::new(rx).map(|chunk| Ok(Frame::data(Bytes::from(chunk)))),
+                    ))
+                }
+            }
+            Source::Read(bytes) if brotli => full(compression::compress_full(&bytes)?),
+            Source::Read(bytes) => full(join(bytes, pieces)),
+            // The pieces already hold the brotli form.
+            Source::Embedded { plain, .. } => full(join(Bytes::from_static(plain), pieces)),
         };
         let mut res = hyper::Response::new(body);
         *res.status_mut() = status;
@@ -381,35 +404,29 @@ enum Piece {
     Range(RangeInclusive<u64>),
 }
 
-/// Send the pieces' bytes down a channel: at once when they are in memory,
-/// else from a task of their own, a chunk of the file at a time. A read error
-/// ends the body early, so the client sees it short of its length.
-fn send(source: Source, pieces: Vec<Piece>) -> mpsc::Receiver<Vec<u8>> {
-    let (tx, rx) = mpsc::channel(8);
-    let plain: &[u8] = match &source {
-        Source::File(file) => {
-            tokio::spawn(send_file(file.clone(), pieces, tx));
-            return rx;
-        }
-        Source::Read(bytes) => bytes,
-        Source::Embedded { plain, .. } => plain,
-    };
-    let mut out = Vec::new();
-    for piece in pieces {
-        match piece {
-            Piece::Text(text) => out.extend_from_slice(text.as_bytes()),
-            Piece::Static(bytes) => out.extend_from_slice(bytes),
-            Piece::Range(r) => {
-                out.extend_from_slice(&plain[*r.start() as usize..=*r.end() as usize])
-            }
-        }
+/// The pieces of bytes in memory, as one. A piece alone isn't copied.
+fn join(plain: Bytes, pieces: Vec<Piece>) -> Bytes {
+    let mut parts: Vec<Bytes> = pieces
+        .into_iter()
+        .map(|piece| match piece {
+            Piece::Text(text) => text.into(),
+            Piece::Static(bytes) => Bytes::from_static(bytes),
+            Piece::Range(r) => plain.slice(*r.start() as usize..=*r.end() as usize),
+        })
+        .collect();
+    if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        parts.concat().into()
     }
-    if !out.is_empty() {
-        let _ = tx.try_send(out);
-    }
-    rx
 }
 
+fn full(bytes: Bytes) -> BoxBody<Bytes, BoxError> {
+    Full::new(bytes).map_err(|never| match never {}).boxed()
+}
+
+/// Send the pieces' bytes down a channel, a chunk of the file at a time. A
+/// read error ends the body early, so the client sees it short of its length.
 async fn send_file(file: Arc<File>, pieces: Vec<Piece>, tx: mpsc::Sender<Vec<u8>>) {
     for piece in pieces {
         let range = match piece {
