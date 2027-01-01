@@ -1,0 +1,5 @@
+<ul>
+  {%- for x in items -%}
+  <li><a href="{{ base }}{{ x.to }}"><strong>{{ x.title }}</strong>{% if x.text %}<small>{{ x.text }}</small>{% endif %}</a></li>
+  {%- endfor -%}
+</ul>

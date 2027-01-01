@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ description }}">
+  <title>{{ title }}{% if title != name %} - {{ name }}{% endif %}</title>
+  <!-- Stellar CSS keeps its dark values under :root.dark -->
+  <script>
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    (dark.onchange = () => document.documentElement.classList.toggle("dark", dark.matches))();
+  </script>
+  <style>{{ css | safe }}</style>
+</head>
+<body>
+  <header>
+    <div>
+      <!-- a site under a prefix, such as /docs, belongs to the site at / -->
+      <span>{% if base == "/" %}<a href="/">{{ name }}</a>{% else %}<a href="/">{{ name }}</a> / <a href="{{ base }}">{{ base | trim("/") }}</a>{% endif %}</span>
+      {{ search | safe }}
+      <nav>
+        {%- for link in links %}
+        <a href="{{ link.href }}">{{ link.label }}</a>
+        {%- endfor %}
+      </nav>
+    </div>
+  </header>
+  <!-- this scrolls, and the header above it stays -->
+  <div id="docs-page" tabindex="-1">
+    {% if path != "" %}<nav id="docs-nav" aria-label="Pages">{{ nav | safe }}</nav>{% endif %}
+    <main{% if path == "" %} class="docs-home"{% endif %}>
+      <h1>{{ title }}</h1>
+      {{ body | safe }}
+    </main>
+    {%- if toc | length > 1 %}
+    <nav id="docs-toc" aria-label="On this page">
+      <h2>on this page</h2>
+      <ul>{% for h in toc %}<li class="l{{ h.level }}"><a href="#{{ h.id }}">{{ h.html | safe }}</a></li>{% endfor %}</ul>
+    </nav>
+    {%- endif %}
+  </div>
+  <!-- so that the arrow keys, Space and Page Down scroll the page -->
+  <script>document.getElementById("docs-page").focus({preventScroll: true})</script>
+</body>
+</html>

@@ -1,0 +1,294 @@
+/* http-nu's colours, on the names that http-nu/docs uses. The page is ocean in
+   light mode and navy in dark mode, both named colours in stellar.config.json. */
+:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --neutral-1: var(--named-ocean-0);
+  --neutral-3: var(--named-ocean-1);
+  --neutral-4: var(--named-ocean-2);
+  --neutral-7: var(--named-ocean-0-on);
+  --neutral-12: var(--named-ocean-0-on);
+  --primary-8: var(--named-ocean-0-on);
+}
+:root.dark {
+  --neutral-1: var(--named-navy-0);
+  --neutral-3: var(--named-navy-1);
+  --neutral-4: var(--named-navy-2);
+  --neutral-7: var(--named-navy-0-on);
+  --neutral-12: var(--named-navy-0-on);
+  --primary-8: var(--named-navy-0-on);
+}
+/* the names of things are sand: the site, its headings and its code */
+:is(h1, h2, h3, h4),
+header span > a:first-child,
+#docs-nav a[aria-current],
+:not(pre) > code {
+  color: var(--named-sand-0);
+}
+
+/* the landing page */
+:root:has(> .landing) {
+  background: var(--neutral-1);
+  font-size: 112.5%;
+}
+.landing,
+.landing * {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+body.landing {
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: .5rem;
+  color: color-mix(in oklab, var(--neutral-12) 85%, transparent);
+  font: 1rem/1.6 var(--font-sans);
+}
+.landing a {
+  color: inherit;
+}
+.landing a:hover {
+  opacity: .8;
+}
+.landing > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 1rem;
+  margin-top: 2.5rem;
+}
+.landing > header > a:first-child {
+  color: var(--named-sand-0);
+  font: 700 clamp(1.5rem, 4vw + .5rem, 3.5rem)/1.6 var(--font-mono);
+}
+.landing nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+.landing h2 {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 2rem 0 1rem;
+  font: 700 1.875rem/1.6 var(--font-mono);
+}
+.landing h2 img {
+  height: 1.5em;
+}
+.landing p {
+  max-width: 48rem;
+  margin-bottom: 1rem;
+  line-height: 1.5;
+}
+.landing code {
+  color: inherit;
+}
+.landing p code {
+  padding: 0 .15em .1em;
+  background: rgb(0 0 0 / .1);
+  border-radius: 5px;
+  font: 1em var(--font-mono);
+}
+.landing button {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.splash {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 3rem 1.5rem 0;
+  text-align: center;
+  transform: rotate(-1deg);
+}
+.splash svg,
+.waves {
+  display: block;
+  width: 100%;
+}
+.splash text {
+  font: italic 28px Georgia, serif;
+  fill: currentColor;
+}
+.splash img {
+  display: block;
+  max-width: 90%;
+  margin: 0 auto;
+}
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0 -1.5rem .5rem;
+}
+.badges span {
+  margin: .5rem 0;
+  padding: .4rem 1rem;
+  box-shadow: 2px 2px 0 rgb(0 0 0 / .2);
+  color: var(--named-orange-0-on);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.badges b {
+  color: var(--named-stream-0);
+}
+.badges > :nth-child(1) {
+  background: var(--named-orange-0);
+  transform: rotate(-5deg);
+}
+.badges > :nth-child(2) {
+  background: var(--named-violet-0);
+  transform: rotate(2deg);
+}
+.badges > :nth-child(3) {
+  background: var(--named-red-0);
+  transform: rotate(-3deg);
+}
+.badges > :nth-child(4) {
+  background: var(--named-green-0);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.waves {
+  height: 100px;
+  margin-bottom: 2.5rem;
+}
+
+/* a window's title bar, and the row of install tabs */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  height: 2.75rem;
+  padding: 0 1rem;
+  background: var(--named-grape-0);
+}
+/* one dot, and its two shadows */
+.dots::before {
+  content: "";
+  width: .75rem;
+  height: .75rem;
+  margin-right: 3rem;
+  border-radius: 50%;
+  background: #ff5f56;
+  box-shadow: 1.25rem 0 #ffbd2e, 2.5rem 0 #27c93f;
+}
+.dots span {
+  flex: 1;
+  padding: .25rem .5rem;
+  background: #fff;
+  border-radius: .25rem;
+  color: #888;
+}
+.install {
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  background: rgb(0 0 0 / .25);
+  border-radius: .75rem;
+}
+.install .bar {
+  flex: 1 0 100%;
+  gap: 0;
+}
+.install .bar button {
+  padding: .5rem 1rem;
+  font: .875rem var(--font-mono);
+}
+.install .here {
+  color: var(--named-sand-0);
+}
+.install > code {
+  flex: 1;
+  padding: 1rem 1.25rem;
+  font: 1rem/1.6 var(--font-mono);
+}
+.landing .copy {
+  padding: 1rem 1.25rem;
+  line-height: 0;
+}
+.demo {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.window {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: .75rem;
+  box-shadow: 0 4px 12px rgb(0 0 0 / .25);
+}
+.window pre {
+  overflow-x: auto;
+  padding: 1rem 1.25rem 1.25rem;
+  font: 1.1rem/1.5 var(--font-mono);
+}
+.window .copy {
+  position: absolute;
+  right: 0;
+  opacity: 0;
+}
+.window:hover .copy,
+.window .copy:focus-visible {
+  opacity: .6;
+}
+.shown {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+.shown h1 {
+  color: inherit;
+  font-size: 2em;
+}
+.shown ul {
+  margin: 1em 0;
+  padding-left: 1.5em;
+}
+.shown li {
+  margin: .4em 0;
+}
+.shown select {
+  height: 2rem;
+  margin-left: 1rem;
+  padding: 0 .5rem;
+  background: rgb(0 0 0 / .25);
+  border: 1px solid;
+  border-radius: .25rem;
+  color: inherit;
+  font: inherit;
+}
+.landing .shown button {
+  height: 2rem;
+  background: var(--named-green-0);
+  border-radius: .25rem;
+  color: var(--named-green-0-on);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.landing .shown button:disabled {
+  background: rgb(0 0 0 / .25);
+  color: inherit;
+  cursor: default;
+}
+.bg-green {
+  background: var(--named-green-0);
+}
+.shadow-glow {
+  box-shadow: 0 0 20px rgb(255 200 100 / .4), 0 0 40px rgb(255 150 50 / .2);
+}
+@media (min-width: 900px) {
+  body.landing {
+    padding: 2rem;
+  }
+  .demo {
+    grid-template-columns: 3fr 2fr;
+    align-items: start;
+  }
+}

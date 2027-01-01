@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/starfederation/stellar/main/internal/config/stellar.config.schema.json",
+  "version": 1,
+  "colors": {
+    "theme": {
+      "colorIdx": 3,
+      "darkMode": {
+        "class": "dark"
+      }
+    },
+    "named": {
+      "colors": [
+        {
+          "name": "ocean",
+          "color": "#0077b6"
+        },
+        {
+          "name": "sand",
+          "color": "#f4d9a0"
+        },
+        {
+          "name": "orange",
+          "color": "#e86f3a"
+        },
+        {
+          "name": "grape",
+          "color": "#887BB4"
+        },
+        {
+          "name": "violet",
+          "color": "#4c1d95"
+        },
+        {
+          "name": "red",
+          "color": "#e05252"
+        },
+        {
+          "name": "green",
+          "color": "#2a9d4a"
+        },
+        {
+          "name": "stream",
+          "color": "#00d4ff"
+        },
+        {
+          "name": "navy",
+          "color": "#0a3d62"
+        }
+      ]
+    },
+    "code": {
+      "index": 9,
+      "invertDarkMode": false
+    }
+  }
+}

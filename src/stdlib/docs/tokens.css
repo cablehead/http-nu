@@ -1,0 +1,24 @@
+/* Sample values for the Stellar CSS tokens that docs.css uses, taken from
+   Stellar's own output. A site can set its own: make them with Stellar CSS, which
+   is part of Datastar Pro (https://data-star.dev/pro), or write them by hand. */
+:root {
+  color-scheme: light dark;
+  --neutral-1: light-dark(#eef0fa, #0d1117);
+  --neutral-3: light-dark(#dddfe9, #1a1e24);
+  --neutral-4: light-dark(#c8cbd4, #2a2d34);
+  --neutral-7: light-dark(#60646c, #888b93);
+  --neutral-12: light-dark(#0d1117, #eef0fa);
+  --primary-8: light-dark(#004485, #81b0fa);
+  --code-bg: light-dark(#f3f2fb, #0d0f14);
+  --code-comment: light-dark(#4d7ec6, #82b2fd);
+  --code-fg: light-dark(#00326c, #e4ebff);
+  --code-keyword: light-dark(#535b6a, #c7cfe1);
+  --code-name: light-dark(#4a5b7b, #becff5);
+  --code-number: light-dark(#595b5b, #cecfcf);
+  --code-string: light-dark(#834d2f, #ffc1a2);
+  --font-size-0: 1rem;
+  --font-size-2: clamp(1.265625rem, 1.215804rem + .249107vw, 1.44rem);
+  --font-size-4: clamp(1.601807rem, 1.467009rem + .673991vw, 2.0736rem);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}

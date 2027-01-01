@@ -1,0 +1,10 @@
+{% for section in sections -%}
+<section>
+  {%- if section.name %}<h2>{{ section.name }}</h2>{% endif -%}
+  <ul>
+    {%- for page in section.pages -%}
+    <li><a href="{{ base }}{{ page.path }}">{{ page.title }}</a>{% if page.description %} <small>{{ page.description }}</small>{% endif %}</li>
+    {%- endfor -%}
+  </ul>
+</section>
+{%- endfor %}

@@ -1,0 +1,41 @@
+/* Made by Stellar CSS from stellar.config.json, with only the values the site
+   uses. To change them, edit the config, run `stellar gen`, and copy css/stellar.css
+   here. Stellar CSS is part of Datastar Pro: https://data-star.dev/pro */
+:root {
+  --code-bg: oklch(98.316% 0.0292 96.39);
+  --code-comment: oklch(82.308% 0.1185 59.31);
+  --code-fg: oklch(36.608% 0.0629 77.485);
+  --code-keyword: oklch(62.083% 0.0727 77.481);
+  --code-name: oklch(61.738% 0.0662 97.632);
+  --code-number: oklch(61.792% 0.0337 254.41);
+  --code-string: oklch(61.792% 0.0337 254.41);
+  --named-grape-0: oklch(61.67% 0.0859 294.209);
+  --named-grape-0-on: oklch(100% 0 89.876);
+  --named-green-0: oklch(61.409% 0.1574 148.364);
+  --named-green-0-on: oklch(100% 0 89.876);
+  --named-navy-0: oklch(34.875% 0.0822 246.063);
+  --named-navy-0-on: oklch(97.271% 0.0128 266.701);
+  --named-navy-1: oklch(38.46% 0.0863 252.419);
+  --named-navy-2: oklch(42.061% 0.0905 258.661);
+  --named-ocean-0: oklch(54.639% 0.1313 242.683);
+  --named-ocean-0-on: oklch(100% 0 89.876);
+  --named-ocean-1: oklch(58.196% 0.1359 248.676);
+  --named-ocean-2: oklch(61.85% 0.1405 254.857);
+  --named-orange-0: oklch(67.699% 0.1643 42.586);
+  --named-orange-0-on: oklch(100% 0 89.876);
+  --named-red-0: oklch(62.945% 0.1776 23.724);
+  --named-red-0-on: oklch(100% 0 89.876);
+  --named-sand-0: oklch(89.435% 0.0791 85.447);
+  --named-stream-0: oklch(80.425% 0.1459 219.515);
+  --named-violet-0: oklch(37.964% 0.1783 293.745);
+  --named-violet-0-on: oklch(100% 0 89.876);
+}
+:root.dark {
+  --code-bg: oklch(12.666% 0.0215 103.441);
+  --code-comment: oklch(55.997% 0.1052 59.806);
+  --code-fg: oklch(94.171% 0.0478 75.325);
+  --code-keyword: oklch(75.993% 0.0761 76.297);
+  --code-name: oklch(75.72% 0.0693 97.432);
+  --code-number: oklch(75.841% 0.0333 255.617);
+  --code-string: oklch(75.841% 0.0333 255.617);
+}

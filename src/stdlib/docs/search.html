@@ -1,0 +1,6 @@
+<search id="docs-search">
+  <script type="module" src="{{ script }}"></script>
+  <input type="search" placeholder="Search" aria-label="Search" data-bind:docs-search data-on:input__debounce.200ms="@get('{{ base }}')">
+  <!-- a click on a result closes the list, as it may lead to this same page -->
+  <div id="docs-results" data-show="$docsSearch" data-on:click="evt.target.closest('a') && ($docsSearch = '')"></div>
+</search>
